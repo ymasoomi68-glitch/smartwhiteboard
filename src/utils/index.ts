@@ -1,22 +1,27 @@
-import type { Doc, Page, Stroke } from '../types';
+import type { Doc, Page, StrokeObj } from '../types';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 export const fa = (n: number) => n.toLocaleString('fa-IR');
-export const newPage = (name: string, bg: Page['bg'] = 'white'): Page => ({ id: uid(), name, bg, strokes: [] });
+export const newPage = (name: string, bg: Page['bg'] = 'white'): Page => ({ id: uid(), name, bg, objects: [] });
 export const newDoc = (): Doc => ({ name: 'تخته بدون نام', pages: [newPage('صفحه ۱')], current: 0 });
+export const baseObj = (x: number, y: number) => ({ id: uid(), x, y, rotation: 0, scaleX: 1, scaleY: 1 });
+
+/** تبدیل نقطهٔ جهانی به مختصات محلی شیء (با درنظر گرفتن جابه‌جایی، چرخش و مقیاس) */
+export function toLocal(o: { x: number; y: number; rotation: number; scaleX: number; scaleY: number }, x: number, y: number) {
+  const r = (-o.rotation * Math.PI) / 180, dx = x - o.x, dy = y - o.y;
+  return { x: (dx * Math.cos(r) - dy * Math.sin(r)) / (o.scaleX || 1), y: (dx * Math.sin(r) + dy * Math.cos(r)) / (o.scaleY || 1) };
+}
 
 function distToSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
-  const dx = bx - ax, dy = by - ay;
-  const l2 = dx * dx + dy * dy;
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
   const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** آیا نقطهٔ (x,y) با شعاع r به خط‌خطی تماس دارد؟ */
-export function hitStroke(s: Stroke, x: number, y: number, r: number) {
+/** آیا نقطهٔ محلی (x,y) با شعاع r به خط‌خطی تماس دارد؟ */
+export function hitStroke(s: StrokeObj, x: number, y: number, r: number) {
   const p = s.points, reach = r + s.width / 2;
   if (p.length === 2) return Math.hypot(p[0] - x, p[1] - y) <= reach;
-  for (let i = 0; i + 3 < p.length; i += 2)
-    if (distToSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= reach) return true;
+  for (let i = 0; i + 3 < p.length; i += 2) if (distToSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= reach) return true;
   return false;
 }

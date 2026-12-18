@@ -1,0 +1,140 @@
+import { useEffect, useState } from 'react';
+import { Group, Line, Arrow, Rect, Circle, Ellipse, Path, Text, Image as KImage } from 'react-konva';
+import type Konva from 'konva';
+import type { ImageObj, Obj, ShapeObj, TableObj, TextObj } from '../../types';
+import { fa } from '../../utils';
+
+const cache = new Map<string, HTMLImageElement>();
+function useImg(src: string) {
+  const [img, set] = useState(cache.get(src));
+  useEffect(() => {
+    if (cache.has(src)) { set(cache.get(src)); return; }
+    const i = new window.Image();
+    i.onload = () => { cache.set(src, i); set(i); };
+    i.src = src;
+  }, [src]);
+  return img;
+}
+
+function ShapeView({ o }: { o: ShapeObj }) {
+  const { dx, dy } = o, ax = Math.abs(dx), ay = Math.abs(dy);
+  const common = { stroke: o.color, strokeWidth: o.width, lineCap: 'round' as const, lineJoin: 'round' as const, hitStrokeWidth: Math.max(o.width, 14) };
+  const f = o.fill ? o.color + '2e' : undefined;
+  const sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
+  switch (o.shape) {
+    case 'line': return <Line points={[0, 0, dx, dy]} {...common} />;
+    case 'dashed': return <Line points={[0, 0, dx, dy]} {...common} dash={[o.width * 3 + 6, o.width * 2 + 5]} />;
+    case 'arrow': {
+      const n = 10 + o.width * 2;
+      return <Arrow points={[0, 0, dx, dy]} {...common} fill={o.color} pointerLength={n} pointerWidth={n} />;
+    }
+    case 'rect': return <Rect x={Math.min(0, dx)} y={Math.min(0, dy)} width={ax} height={ay} fill={f} {...common} />;
+    case 'square': {
+      const s = Math.max(ax, ay);
+      return <Rect x={sx < 0 ? -s : 0} y={sy < 0 ? -s : 0} width={s} height={s} fill={f} {...common} />;
+    }
+    case 'circle': {
+      const r = Math.max(ax, ay) / 2;
+      return <Circle x={sx * r} y={sy * r} radius={r} fill={f} {...common} />;
+    }
+    case 'ellipse': return <Ellipse x={dx / 2} y={dy / 2} radiusX={ax / 2} radiusY={ay / 2} fill={f} {...common} />;
+    case 'triangle': return <Line closed points={[dx / 2, 0, dx, dy, 0, dy]} fill={f} {...common} />;
+    case 'polygon': {
+      const n = Math.max(3, Math.min(12, o.sides)), pts: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const t = -Math.PI / 2 + (2 * Math.PI * i) / n;
+        pts.push(dx / 2 + (ax / 2) * Math.cos(t), dy / 2 + (ay / 2) * Math.sin(t));
+      }
+      return <Line closed points={pts} fill={f} {...common} />;
+    }
+    case 'arc': {
+      const pts: number[] = [];
+      for (let i = 0; i <= 32; i++) {
+        const t = Math.PI + (Math.PI * i) / 32;
+        pts.push(dx / 2 + (dx / 2) * Math.cos(t), dy / 2 + (dy / 2) * Math.sin(t));
+      }
+      return <Line points={pts} fill={f} {...common} />;
+    }
+    case 'curve': {
+      const L = Math.hypot(dx, dy) || 1, off = L * 0.6;
+      const cx = dx / 2 + (-dy / L) * off, cy = dy / 2 + (dx / L) * off;
+      return <Path data={`M0 0 Q${cx} ${cy} ${dx} ${dy}`} {...common} />;
+    }
+    case 'angle': {
+      const L = Math.hypot(dx, dy) || 1, a = Math.atan2(dy, dx), r = L * 0.28, arc: number[] = [];
+      for (let i = 0; i <= 24; i++) { const t = (a * i) / 24; arc.push(r * Math.cos(t), r * Math.sin(t)); }
+      const deg = Math.round((Math.abs(a) * 180) / Math.PI), mid = a / 2;
+      return (
+        <>
+          <Line points={[L, 0, 0, 0, dx, dy]} {...common} />
+          <Line points={arc} {...common} />
+          <Text x={L * 0.45 * Math.cos(mid) - 14} y={L * 0.45 * Math.sin(mid) - 9} text={`${fa(deg)}°`} fontSize={18} fill={o.color} />
+        </>
+      );
+    }
+  }
+}
+
+const TextView = ({ o }: { o: TextObj }) => (
+  <Text
+    text={o.text} fontSize={o.fontSize} fill={o.color} lineHeight={1.4}
+    fontFamily={`${o.family}, Vazirmatn, sans-serif`}
+    fontStyle={[o.italic ? 'italic' : '', o.bold ? 'bold' : ''].filter(Boolean).join(' ') || 'normal'}
+  />
+);
+
+function ImageView({ o }: { o: ImageObj }) {
+  const img = useImg(o.src);
+  return <KImage image={img} width={o.w} height={o.h} />;
+}
+
+const TableView = ({ o }: { o: TableObj }) => (
+  <>
+    {o.cells.flatMap((row, r) =>
+      row.map((t, c) => (
+        <Group key={`${r}-${c}`} x={c * o.cw} y={r * o.ch}>
+          <Rect width={o.cw} height={o.ch} fill="#ffffff" stroke={o.color} strokeWidth={1.5} />
+          <Text text={t} width={o.cw} height={o.ch} padding={6} fontSize={18} fontFamily="Vazirmatn, sans-serif" fill={o.color} align="center" verticalAlign="middle" />
+        </Group>
+      )),
+    )}
+  </>
+);
+
+interface Props {
+  o: Obj;
+  draggable: boolean;
+  hidden?: boolean;
+  onDragStart?: () => void;
+  onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
+  onDragEnd?: () => void;
+  onDbl?: () => void;
+}
+
+export default function ObjectNode({ o, draggable, hidden, onDragStart, onDragMove, onDragEnd, onDbl }: Props) {
+  let body: React.ReactNode = null;
+  switch (o.type) {
+    case 'stroke':
+      body = (
+        <Line
+          points={o.points} stroke={o.color} strokeWidth={o.width} opacity={o.opacity} tension={0.4}
+          lineCap="round" lineJoin="round" perfectDrawEnabled={false} hitStrokeWidth={Math.max(o.width, 16)}
+        />
+      );
+      break;
+    case 'shape': body = <ShapeView o={o} />; break;
+    case 'text': body = <TextView o={o} />; break;
+    case 'image': body = <ImageView o={o} />; break;
+    case 'table': body = <TableView o={o} />; break;
+  }
+  return (
+    <Group
+      id={o.id} name="obj" x={o.x} y={o.y} rotation={o.rotation} scaleX={o.scaleX} scaleY={o.scaleY}
+      draggable={draggable} visible={!hidden}
+      onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd}
+      onDblClick={onDbl} onDblTap={onDbl}
+    >
+      {body}
+    </Group>
+  );
+}

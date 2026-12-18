@@ -4,16 +4,23 @@ import Board from './components/canvas/Board';
 import Toolbar from './components/toolbar/Toolbar';
 import TopBar from './components/toolbar/TopBar';
 import PageBar from './components/toolbar/PageBar';
+import SelectionBar from './components/toolbar/SelectionBar';
 import { kvGet, kvSet } from './services/storage/db';
-import type { Bg, Doc, Stroke, Tool, ToolCfg, View } from './types';
-import { newDoc, newPage, uid } from './utils';
+import { migrate } from './services/storage/migrate';
+import type { Bg, Doc, Obj, Page, Tool, ToolCfg, View } from './types';
+import { baseObj, newDoc, newPage, uid } from './utils';
+import { loadImageFile } from './utils/image';
 
-type Hist = { past: Stroke[][]; future: Stroke[][] };
+type Hist = { past: Obj[][]; future: Obj[][] };
+const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5 };
 const DEFAULT_CFG: Record<Tool, ToolCfg> = {
-  pen: { color: '#111827', width: 4, opacity: 1 },
-  marker: { color: '#f59e0b', width: 22, opacity: 0.4 },
-  eraser: { color: '#000', width: 30, opacity: 1 },
-  hand: { color: '#000', width: 1, opacity: 1 },
+  select: { color: '#111827', width: 1, opacity: 1, ...TXT },
+  pen: { color: '#111827', width: 4, opacity: 1, ...TXT },
+  marker: { color: '#f59e0b', width: 22, opacity: 0.4, ...TXT },
+  eraser: { color: '#000', width: 30, opacity: 1, ...TXT },
+  text: { color: '#111827', width: 1, opacity: 1, ...TXT },
+  shape: { color: '#2563eb', width: 3, opacity: 1, ...TXT },
+  hand: { color: '#000', width: 1, opacity: 1, ...TXT },
 };
 
 export default function App() {
@@ -21,19 +28,21 @@ export default function App() {
   const [tool, setTool] = useState<Tool>('pen');
   const [cfgs, setCfgs] = useState(DEFAULT_CFG);
   const [views, setViews] = useState<Record<string, View>>({});
+  const [sel, setSel] = useState<string[]>([]);
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const hist = useRef<Record<string, Hist>>({});
+  const clip = useRef<Obj[]>([]);
+  const act = useRef<Record<string, () => void>>({});
+  const fileRef = useRef<HTMLInputElement>(null);
   const [, tick] = useState(0);
   const stageRef = useRef<Konva.Stage>(null);
 
-  // بارگذاری آخرین وضعیت
   useEffect(() => {
     kvGet<Doc>('doc')
-      .then((d) => setDoc(d && d.pages?.length ? d : newDoc()))
+      .then((d) => setDoc(d && d.pages?.length ? migrate(d) : newDoc()))
       .catch(() => { setDoc(newDoc()); setStatus('error'); });
   }, []);
 
-  // ذخیرهٔ خودکار
   const first = useRef(true);
   useEffect(() => {
     if (!doc) return;
@@ -43,48 +52,100 @@ export default function App() {
     return () => clearTimeout(t);
   }, [doc]);
 
-  const page = doc?.pages[doc.current];
-  const h = page ? (hist.current[page.id] ??= { past: [], future: [] }) : null;
-
-  const updatePage = useCallback((fn: (p: Doc['pages'][number]) => Doc['pages'][number]) => {
-    setDoc((d) => d && { ...d, pages: d.pages.map((p, i) => (i === d.current ? fn(p) : p)) });
-  }, []);
-
-  const commit = (strokes: Stroke[]) => {
-    if (!page || !h) return;
-    h.past.push(page.strokes); h.future = []; hist.current[page.id] = h;
-    updatePage((p) => ({ ...p, strokes }));
-  };
-  const undo = useCallback(() => {
-    if (!page || !h || !h.past.length) return;
-    h.future.push(page.strokes);
-    const prev = h.past.pop()!;
-    updatePage((p) => ({ ...p, strokes: prev })); tick((n) => n + 1);
-  }, [page, h, updatePage]);
-  const redo = useCallback(() => {
-    if (!page || !h || !h.future.length) return;
-    h.past.push(page.strokes);
-    const next = h.future.pop()!;
-    updatePage((p) => ({ ...p, strokes: next })); tick((n) => n + 1);
-  }, [page, h, updatePage]);
+  const pageIdx = doc?.current;
+  useEffect(() => setSel([]), [pageIdx]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type === 'text') return;
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const k = e.key.toLowerCase();
-      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+      const t = e.target as HTMLElement;
+      if (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && ['text', 'number'].includes((t as HTMLInputElement).type))) return;
+      const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+      const run = (n: string) => { e.preventDefault(); act.current[n]?.(); };
+      if (mod && k === 'z') run(e.shiftKey ? 'redo' : 'undo');
+      else if (mod && k === 'y') run('redo');
+      else if (mod && k === 'c') run('copy');
+      else if (mod && k === 'x') run('cut');
+      else if (mod && k === 'v') run('paste');
+      else if (mod && k === 'a') run('all');
+      else if (e.key === 'Delete' || e.key === 'Backspace') run('del');
+      else if (e.key === 'Escape') run('none');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
+  }, []);
+
+  const page: Page | undefined = doc?.pages[doc.current];
+  const h = page ? (hist.current[page.id] ??= { past: [], future: [] }) : null;
+
+  const updatePage = useCallback((fn: (p: Page) => Page) => {
+    setDoc((d) => d && { ...d, pages: d.pages.map((p, i) => (i === d.current ? fn(p) : p)) });
+  }, []);
 
   if (!doc || !page || !h) return <div className="flex h-full items-center justify-center">در حال بارگذاری…</div>;
 
+  const objs = page.objects;
+  const commit = (next: Obj[]) => {
+    h.past.push(objs); h.future = [];
+    updatePage((p) => ({ ...p, objects: next }));
+  };
+  const selObjs = objs.filter((o) => sel.includes(o.id));
+  const patchSel = (fn: (o: Obj) => Obj) => selObjs.length && commit(objs.map((o) => (sel.includes(o.id) ? fn(o) : o)));
+
   const view = views[page.id] ?? { x: 0, y: 0, scale: 1 };
   const setView = (v: View) => setViews((s) => ({ ...s, [page.id]: v }));
-  const go = (i: number) => setDoc({ ...doc, current: i });
+  const center = () => {
+    const st = stageRef.current;
+    return { x: ((st?.width() ?? 600) / 2 - view.x) / view.scale, y: ((st?.height() ?? 400) / 2 - view.y) / view.scale };
+  };
+  const insert = (o: Obj) => { commit([...objs, o]); setSel([o.id]); setTool('select'); };
+
+  const copy = () => { if (selObjs.length) clip.current = selObjs.map((o) => ({ ...o })); };
+  const paste = () => {
+    if (!clip.current.length) return;
+    const gmap = new Map<string, string>();
+    const clones = clip.current.map((o) => {
+      if (o.groupId && !gmap.has(o.groupId)) gmap.set(o.groupId, uid());
+      return { ...o, id: uid(), x: o.x + 24, y: o.y + 24, locked: false, groupId: o.groupId && gmap.get(o.groupId) } as Obj;
+    });
+    clip.current = clones.map((o) => ({ ...o }));
+    commit([...objs, ...clones]); setSel(clones.map((o) => o.id)); setTool('select');
+  };
+  const del = () => { if (selObjs.some((o) => !o.locked)) { commit(objs.filter((o) => !sel.includes(o.id) || o.locked)); setSel([]); } };
+  const order = (m: 'front' | 'forward' | 'backward' | 'back') => {
+    const isS = (o: Obj) => sel.includes(o.id);
+    let a = [...objs];
+    if (m === 'front') a = [...objs.filter((o) => !isS(o)), ...objs.filter(isS)];
+    else if (m === 'back') a = [...objs.filter(isS), ...objs.filter((o) => !isS(o))];
+    else if (m === 'forward') { for (let i = a.length - 2; i >= 0; i--) if (isS(a[i]) && !isS(a[i + 1])) [a[i], a[i + 1]] = [a[i + 1], a[i]]; }
+    else for (let i = 1; i < a.length; i++) if (isS(a[i]) && !isS(a[i - 1])) [a[i], a[i - 1]] = [a[i - 1], a[i]];
+    commit(a);
+  };
+  const undo = () => { const prev = h.past.pop(); if (!prev) return; h.future.push(objs); updatePage((p) => ({ ...p, objects: prev })); tick((n) => n + 1); };
+  const redo = () => { const next = h.future.pop(); if (!next) return; h.past.push(objs); updatePage((p) => ({ ...p, objects: next })); tick((n) => n + 1); };
+  const clear = () => objs.length && confirm('همهٔ محتوای این صفحه پاک شود؟') && (commit([]), setSel([]));
+
+  act.current = {
+    undo, redo, copy, paste, del, clear,
+    cut: () => { copy(); del(); },
+    all: () => { setTool('select'); setSel(objs.map((o) => o.id)); },
+    none: () => setSel([]),
+  };
+
+  const pickImage = async (f?: File) => {
+    if (!f) return;
+    try {
+      const { src, w, h: ih } = await loadImageFile(f);
+      const k = Math.min(1, 480 / w), c = center();
+      insert({ ...baseObj(c.x - (w * k) / 2, c.y - (ih * k) / 2), type: 'image', src, w, h: ih, scaleX: k, scaleY: k });
+    } catch (e) { alert((e as Error).message); }
+  };
+  const addTable = () => {
+    const m = prompt('تعداد سطر × ستون (مثلاً 3x4):', '3x4')?.match(/(\d+)\D+(\d+)/);
+    if (!m) return;
+    const r = Math.min(20, Math.max(1, +m[1])), c = Math.min(12, Math.max(1, +m[2]));
+    const p = center();
+    insert({ ...baseObj(p.x - (c * 120) / 2, p.y - (r * 48) / 2), type: 'table', cells: Array.from({ length: r }, () => Array(c).fill('')), cw: 120, ch: 48, color: '#334155' });
+  };
 
   const zoomBy = (f: number) => {
     const el = stageRef.current;
@@ -93,10 +154,13 @@ export default function App() {
     const wx = (cx - view.x) / view.scale, wy = (cy - view.y) / view.scale;
     setView({ scale: ns, x: cx - wx * ns, y: cy - wy * ns });
   };
-
   const exportPng = () => {
-    const url = stageRef.current?.toDataURL({ pixelRatio: 2 });
-    if (!url) return;
+    const st = stageRef.current;
+    if (!st) return;
+    const tr = st.findOne('Transformer');
+    tr?.hide();
+    const url = st.toDataURL({ pixelRatio: 2 });
+    tr?.show();
     const a = document.createElement('a');
     a.href = url; a.download = `${doc.name}-${page.name}.png`; a.click();
   };
@@ -105,25 +169,39 @@ export default function App() {
     <div className="flex h-full flex-col bg-slate-200">
       <TopBar
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
-        canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo}
-        clear={() => page.strokes.length && confirm('همهٔ نوشته‌های این صفحه پاک شود؟') && commit([])}
-        exportPng={exportPng}
+        canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
       />
       <div className="flex min-h-0 flex-1">
-        <Toolbar tool={tool} setTool={setTool} cfg={cfgs[tool]} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
+        <Toolbar
+          tool={tool} setTool={setTool} cfg={cfgs[tool]} onImage={() => fileRef.current?.click()} onTable={addTable}
+          setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))}
+        />
         <main className="relative min-w-0 flex-1 overflow-hidden">
           <Board
-            key={page.id} strokes={page.strokes} bg={page.bg} tool={tool} cfg={cfgs[tool]}
-            view={view} setView={setView} onCommit={commit} stageRef={stageRef}
+            key={page.id} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} view={view} setView={setView}
+            onCommit={commit} sel={sel} setSel={setSel} stageRef={stageRef}
           />
+          {tool === 'select' && selObjs.length > 0 && (
+            <SelectionBar
+              objs={selObjs} canPaste={clip.current.length > 0}
+              a={{
+                copy, cut: act.current.cut, paste, del, order, patch: patchSel,
+                lock: () => { const v = !selObjs.every((o) => o.locked); patchSel((o) => ({ ...o, locked: v })); },
+                group: () => { const g = uid(); patchSel((o) => ({ ...o, groupId: g })); },
+                ungroup: () => patchSel((o) => ({ ...o, groupId: undefined })),
+              }}
+            />
+          )}
+          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden
+            onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ''; }} />
         </main>
       </div>
       <PageBar
-        pages={doc.pages} current={doc.current} go={go}
+        pages={doc.pages} current={doc.current} go={(i) => setDoc({ ...doc, current: i })}
         add={() => setDoc({ ...doc, pages: [...doc.pages, newPage(`صفحه ${doc.pages.length + 1}`, page.bg)], current: doc.pages.length })}
         dup={() => {
-          const copy = { ...page, id: uid(), name: `${page.name} (کپی)`, strokes: page.strokes.map((s) => ({ ...s, id: uid() })) };
-          const pages = [...doc.pages]; pages.splice(doc.current + 1, 0, copy);
+          const copyP = { ...page, id: uid(), name: `${page.name} (کپی)`, objects: page.objects.map((o) => ({ ...o, id: uid() })) };
+          const pages = [...doc.pages]; pages.splice(doc.current + 1, 0, copyP);
           setDoc({ ...doc, pages, current: doc.current + 1 });
         }}
         del={() => {
@@ -131,10 +209,7 @@ export default function App() {
           delete hist.current[page.id];
           setDoc({ ...doc, pages: doc.pages.filter((_, i) => i !== doc.current), current: Math.max(0, doc.current - 1) });
         }}
-        rename={() => {
-          const n = prompt('نام صفحه:', page.name)?.trim();
-          if (n) updatePage((p) => ({ ...p, name: n }));
-        }}
+        rename={() => { const n = prompt('نام صفحه:', page.name)?.trim(); if (n) updatePage((p) => ({ ...p, name: n })); }}
         setBg={(bg: Bg) => updatePage((p) => ({ ...p, bg }))}
         zoom={view.scale} zoomBy={zoomBy} resetZoom={() => setView({ x: 0, y: 0, scale: 1 })}
       />
