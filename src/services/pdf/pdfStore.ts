@@ -67,7 +67,7 @@ export function renderPageTask(id: string, n: number, canvas: HTMLCanvasElement,
 }
 
 // ---- جست‌وجو ----
-const norm = (s: string) => s.normalize('NFKC').replace(/[\u064B-\u065F\u0670\u200c\u200d]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').toLowerCase();
+const norm = (s: string) => s.normalize('NFKC').replace(/[\u064B-\u065F\u0670\u200c\u200d]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).toLowerCase();
 const texts = new Map<string, Promise<string>>();
 function pageText(id: string, n: number) {
   const k = `${id}:${n}`;

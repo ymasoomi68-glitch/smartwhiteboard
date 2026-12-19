@@ -7,6 +7,7 @@ import TextEditor from './TextEditor';
 import PdfLayer from './PdfLayer';
 import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
 import { baseObj, hitStroke, toLocal } from '../../utils';
+import { hitShape } from '../../utils/hit';
 import { cursorFor } from '../../utils/cursors';
 import { refine } from '../../features/drawing/refine';
 
@@ -18,6 +19,8 @@ interface Props {
 type Editing = { kind: 'text'; obj: TextObj; isNew?: boolean } | { kind: 'cell'; obj: TableObj; r: number; c: number };
 
 const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
+const LINE_PX = 33; // تبدیل deltaMode=خط به پیکسل
+type P2 = { x: number; y: number };
 
 export default function Board({ objects, bg, tool, cfg, view, setView, onCommit, sel, setSel, stageRef, pdf }: Props) {
   const box = useRef<HTMLDivElement>(null);
@@ -31,6 +34,9 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
   const drawing = useRef(false);
   const start = useRef({ x: 0, y: 0 });
   const dragStart = useRef<{ id: string; x: number; y: number }[]>([]);
+  const pointers = useRef(new Map<number, P2>());
+  const pinch = useRef<{ d: number; c: P2; v: View } | null>(null);
+  const penSeen = useRef(0);
 
   useEffect(() => {
     const el = box.current!;
@@ -62,6 +68,7 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
     return list.filter((o) => {
       if (o.locked) return true;
       if (o.type === 'stroke') { const l = toLocal(o, x, y); return !hitStroke(o, l.x, l.y, r / Math.abs(o.scaleX || 1)); }
+      if (o.type === 'shape') { const l = toLocal(o, x, y); return !hitShape(o, l.x, l.y, r / Math.abs(o.scaleX || 1)); }
       const n = layerRef.current?.findOne('#' + o.id);
       if (!n) return true;
       const b = n.getClientRect({ relativeTo: stageRef.current! });
@@ -69,8 +76,29 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
     });
   };
 
+  const rel = (pe: PointerEvent): P2 => { const r = box.current!.getBoundingClientRect(); return { x: pe.clientX - r.left, y: pe.clientY - r.top }; };
+  const startPinch = () => {
+    const [a, b] = [...pointers.current.values()];
+    pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v: view };
+  };
+
   const down = (e: Konva.KonvaEventObject<PointerEvent>) => {
-    if (editing || tool === 'hand' || (e.evt.pointerType === 'mouse' && e.evt.button !== 0)) return;
+    const pe = e.evt;
+    if (pe.pointerType === 'pen') penSeen.current = Date.now();
+    if (pe.pointerType === 'touch') {
+      if (Date.now() - penSeen.current < 1500) return; // کف دست هنگام نوشتن با قلم
+      pointers.current.set(pe.pointerId, rel(pe));
+      if (pointers.current.size >= 2) { // دو انگشت: بزرگ‌نمایی و جابه‌جایی، نه رسم
+        drawing.current = false; setCur(null); setLive(null); setMarq(null);
+        startPinch();
+        return;
+      }
+    }
+    if (editing) {
+      (document.activeElement as HTMLElement | null)?.blur(); // پایان ویرایش با کلیک بیرون؛ ساخت متن بعدی با همان کلیک
+      if (tool !== 'text') return;
+    }
+    if (tool === 'hand' || (pe.pointerType === 'mouse' && pe.button !== 0)) return;
     const { x, y } = pos();
     start.current = { x, y };
     if (e.target.findAncestor('Transformer', true)) return; // کلیک روی دستگیره‌های تغییر اندازه/چرخش
@@ -102,7 +130,19 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
       setCur({ ...baseObj(x, y), type: 'shape', shape: cfg.shape, dx: 0, dy: 0, color: cfg.color, width: cfg.width, fill: cfg.fill, sides: cfg.sides });
   };
 
-  const move = () => {
+  const move = (e: Konva.KonvaEventObject<PointerEvent>) => {
+    const pe = e.evt;
+    if (pe.pointerType === 'touch' && pointers.current.has(pe.pointerId)) {
+      pointers.current.set(pe.pointerId, rel(pe));
+      if (pinch.current && pointers.current.size >= 2) {
+        const [a, b] = [...pointers.current.values()], p0 = pinch.current;
+        const ns = clampScale(p0.v.scale * (Math.hypot(a.x - b.x, a.y - b.y) / p0.d));
+        const wx = (p0.c.x - p0.v.x) / p0.v.scale, wy = (p0.c.y - p0.v.y) / p0.v.scale;
+        const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        setView(clampView({ scale: ns, x: cx - wx * ns, y: cy - wy * ns }));
+        return;
+      }
+    }
     if (!drawing.current) return;
     const { x, y } = pos();
     if (tool === 'select') setMarq({ x: start.current.x, y: start.current.y, w: x - start.current.x, h: y - start.current.y });
@@ -114,7 +154,11 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
     });
   };
 
-  const up = () => {
+  const up = (e?: Konva.KonvaEventObject<PointerEvent>) => {
+    if (e?.evt.pointerType === 'touch') {
+      pointers.current.delete(e.evt.pointerId);
+      if (pointers.current.size < 2) pinch.current = null;
+    }
     if (!drawing.current) return;
     drawing.current = false;
     if (tool === 'select') {
@@ -149,12 +193,26 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
     }
   };
 
+  /** صفحهٔ PDF را طوری محدود می‌کند که هرگز کاملاً از دید خارج نشود */
+  const clampView = (v: View): View => {
+    if (!pdf) return v;
+    const m = 80, w = pdf.w * v.scale, h = pdf.h * v.scale;
+    return { scale: v.scale, x: Math.min(size.w - m, Math.max(m - w, v.x)), y: Math.min(size.h - m, Math.max(m - h, v.y)) };
+  };
+  // مثل PDF‌خوان‌ها: چرخ = جابه‌جایی (Shift = افقی)، Ctrl + چرخ (یا pinch ترک‌پد) = بزرگ‌نمایی
   const wheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
-    e.evt.preventDefault();
-    const p = stageRef.current!.getPointerPosition()!;
-    const ns = clampScale(view.scale * (e.evt.deltaY < 0 ? 1.1 : 1 / 1.1));
-    const wx = (p.x - view.x) / view.scale, wy = (p.y - view.y) / view.scale;
-    setView({ scale: ns, x: p.x - wx * ns, y: p.y - wy * ns });
+    const ev = e.evt;
+    ev.preventDefault();
+    const k = ev.deltaMode === 1 ? LINE_PX : 1;
+    if (ev.ctrlKey || ev.metaKey) {
+      const p = stageRef.current!.getPointerPosition()!;
+      const ns = clampScale(view.scale * Math.exp(-ev.deltaY * k * 0.0012));
+      const wx = (p.x - view.x) / view.scale, wy = (p.y - view.y) / view.scale;
+      setView(clampView({ scale: ns, x: p.x - wx * ns, y: p.y - wy * ns }));
+      return;
+    }
+    const dx = ev.shiftKey && ev.deltaX === 0 ? ev.deltaY : ev.deltaX, dy = ev.shiftKey && ev.deltaX === 0 ? 0 : ev.deltaY;
+    setView(clampView({ ...view, x: view.x - dx * k, y: view.y - dy * k }));
   };
 
   // جابه‌جایی گروهی
@@ -241,7 +299,7 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
         draggable={tool === 'hand'}
         onDragEnd={(e) => e.target === stageRef.current && setView({ ...view, x: e.target.x(), y: e.target.y() })}
         onPointerDown={down} onPointerMove={move} onPointerUp={up}
-        onPointerLeave={() => (tool === 'text' ? (drawing.current = false) : up())}
+        onPointerLeave={(e) => (tool === 'text' ? ((drawing.current = false), up(e)) : up(e))}
         onWheel={wheel}
       >
         <Layer listening={false}>

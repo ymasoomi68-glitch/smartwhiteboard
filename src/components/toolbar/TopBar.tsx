@@ -1,4 +1,4 @@
-import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Maximize, Minimize } from 'lucide-react';
+import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize } from 'lucide-react';
 
 interface Props {
   name: string;
@@ -10,8 +10,9 @@ interface Props {
   redo: () => void;
   clear: () => void;
   exportPng: () => void;
-  panel: 'math' | 'pdf' | null;
-  setPanel: (p: 'math' | 'pdf' | null) => void;
+  panel: 'math' | 'pdf' | 'rec' | null;
+  setPanel: (p: 'math' | 'pdf' | 'rec' | null) => void;
+  recording: boolean;
   full: boolean;
   toggleFull: () => void;
 }
@@ -35,10 +36,10 @@ export default function TopBar(p: Props) {
         className="w-48 rounded-md bg-white/10 px-2 py-1 text-sm outline-none focus:bg-white/20"
       />
       <span className={`text-xs ${p.status === 'error' ? 'text-red-300' : 'text-white/70'}`} role="status">{msg}</span>
-      {([['math', 'آزمایشگاه ریاضی', FlaskConical], ['pdf', 'کتاب PDF', BookOpen]] as const).map(([id, label, Icon]) => (
+      {([['math', 'آزمایشگاه ریاضی', FlaskConical], ['pdf', 'کتاب PDF', BookOpen], ['rec', 'ضبط تدریس', Video]] as const).map(([id, label, Icon]) => (
         <button key={id} onClick={() => p.setPanel(p.panel === id ? null : id)} aria-pressed={p.panel === id}
           className={`flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${p.panel === id ? 'bg-accent' : 'bg-white/10 hover:bg-white/20'}`}>
-          <Icon size={18} />{label}
+          <Icon size={18} />{label}{id === 'rec' && p.recording && <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" aria-label="در حال ضبط" />}
         </button>
       ))}
       <div className="ms-auto flex items-center gap-1">

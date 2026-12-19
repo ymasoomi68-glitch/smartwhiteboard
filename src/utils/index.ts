@@ -25,3 +25,9 @@ export function hitStroke(s: StrokeObj, x: number, y: number, r: number) {
   for (let i = 0; i + 3 < p.length; i += 2) if (distToSeg(x, y, p[i], p[i + 1], p[i + 2], p[i + 3]) <= reach) return true;
   return false;
 }
+
+/** نام فایل امن برای دانلود: حذف نویسه‌های غیرمجاز و کنترلی، جایگزینی نیم‌فاصله و فاصله با «-» */
+export function safeName(s: string, fallback = 'file') {
+  const n = s.replace(/[\u200c\u200d\u200e\u200f\u202a-\u202e]/g, '-').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, '-').replace(/^[.-]+|[.-]+$/g, '').slice(0, 80);
+  return n || fallback;
+}

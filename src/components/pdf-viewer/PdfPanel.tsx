@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Upload, Search, Trash2, ChevronRight, ChevronLeft } from 'lucide-react';
 import type { Book, Page } from '../../types';
-import { fa } from '../../utils';
+import { fa, safeName } from '../../utils';
 import { renderPageTask, searchPdf } from '../../services/pdf/pdfStore';
 import { downloadBlob, exportAnnotatedPdf, exportPagePdf, exportPagePng } from '../../services/export/pdfExport';
 
@@ -42,6 +42,7 @@ export default function PdfPanel({ books, pages, current, go, onImport, onDelete
   const book = books.find((b) => b.id === (curBook ?? pick)) ?? books[0];
   const [msg, setMsg] = useState(''), [q, setQ] = useState(''), [res, setRes] = useState<{ page: number; snippet: string }[] | null>(null), [busy, setBusy] = useState(false);
   const [jump, setJump] = useState('');
+  useEffect(() => () => { stop.current.v = true; }, []); // با بستن پنل، جست‌وجوی در حال اجرا متوقف شود
   const idx = (n: number) => pages.findIndex((p) => p.pdf?.id === book?.id && p.pdf.n === n);
   const curN = book && pages[current]?.pdf?.id === book.id ? pages[current].pdf!.n : 0;
   const run = async (label: string, fn: () => Promise<string | void>) => {
@@ -49,7 +50,7 @@ export default function PdfPanel({ books, pages, current, go, onImport, onDelete
     try { setMsg((await fn()) || ''); } catch (e) { setMsg((e as Error).message || 'خطا'); } finally { setBusy(false); }
   };
   const goPage = (n: number) => { const i = idx(n); if (i >= 0) go(i); };
-  const base = (book?.name ?? 'book').replace(/[\\/:*?"<>|]/g, '_');
+  const base = safeName(book?.name ?? 'book', 'book');
 
   return (
     <section aria-label="کتاب PDF" className="absolute bottom-2 left-2 top-2 z-20 flex w-[21rem] flex-col rounded-2xl bg-white p-3 shadow-2xl">
@@ -67,7 +68,7 @@ export default function PdfPanel({ books, pages, current, go, onImport, onDelete
       {books.length > 0 && book && (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pe-1">
           <div className="flex gap-1">
-            <select aria-label="کتاب" value={book.id} onChange={(e) => { setPick(e.target.value); setRes(null); const i = pages.findIndex((p) => p.pdf?.id === e.target.value); if (i >= 0) go(i); }}
+            <select aria-label="کتاب" value={book.id} onChange={(e) => { stop.current.v = true; setPick(e.target.value); setRes(null); const i = pages.findIndex((p) => p.pdf?.id === e.target.value); if (i >= 0) go(i); }}
               className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
               {books.map((b) => <option key={b.id} value={b.id}>{b.name} ({fa(b.pages)} صفحه)</option>)}
             </select>
@@ -81,7 +82,7 @@ export default function PdfPanel({ books, pages, current, go, onImport, onDelete
               onKeyDown={(e) => { if (e.key === 'Enter') { goPage(Math.min(book.pages, Math.max(1, +jump || 1))); setJump(''); } }}
               className="ms-auto w-24 rounded-lg border border-slate-300 px-2 py-1 text-sm" />
           </div>
-          <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); stop.current = { v: false }; const s = stop.current; run('در حال جست‌وجو…', async () => { setRes(null); const r = await searchPdf(book.id, q, book.pages, (n) => setMsg(`در حال جست‌وجو… ${fa(n)} از ${fa(book.pages)}`), s); setRes(r); return r.length ? '' : 'موردی پیدا نشد. (جست‌وجو فقط در PDFهای دارای متن قابل انتخاب کار می‌کند.)'; }); }}>
+          <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); stop.current.v = true; stop.current = { v: false }; const s = stop.current; run('در حال جست‌وجو…', async () => { setRes(null); const r = await searchPdf(book.id, q, book.pages, (n) => setMsg(`در حال جست‌وجو… ${fa(n)} از ${fa(book.pages)}`), s); setRes(r); return r.length ? '' : 'موردی پیدا نشد. (جست‌وجو فقط در PDFهای دارای متن قابل انتخاب کار می‌کند.)'; }); }}>
             <input aria-label="جست‌وجو در متن" value={q} onChange={(e) => setQ(e.target.value)} placeholder="جست‌وجو در متن کتاب" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-sm" />
             <button disabled={busy || !q.trim()} aria-label="جست‌وجو" className="rounded-lg bg-accent p-2 text-white disabled:opacity-40"><Search size={18} /></button>
           </form>
@@ -93,7 +94,7 @@ export default function PdfPanel({ books, pages, current, go, onImport, onDelete
             </ul>
           )}
           <div className="grid grid-cols-1 gap-1.5">
-            <button disabled={busy} onClick={() => run('در حال ساخت PDF…', async () => { const r = await exportAnnotatedPdf(book.id, pages, (n, t) => setMsg(`در حال ساخت PDF… ${fa(n)} از ${fa(t)}`)); downloadBlob(r.blob, `${base}-حاشیه‌نویسی.pdf`); return r.skipped ? `ذخیره شد. حاشیه‌نویسی ${fa(r.skipped)} صفحهٔ چرخیده در فایل نیامد.` : 'فایل ذخیره شد.'; })}
+            <button disabled={busy} onClick={() => run('در حال ساخت PDF…', async () => { const r = await exportAnnotatedPdf(book.id, pages, (n, t) => setMsg(`در حال ساخت PDF… ${fa(n)} از ${fa(t)}`)); downloadBlob(r.blob, `${base}-annotated.pdf`); return r.skipped ? `ذخیره شد. حاشیه‌نویسی ${fa(r.skipped)} صفحهٔ چرخیده در فایل نیامد.` : 'فایل ذخیره شد.'; })}
               className="rounded-lg border border-slate-300 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50">ذخیرهٔ PDF حاشیه‌نویسی‌شده (همهٔ صفحات)</button>
             <div className="grid grid-cols-2 gap-1.5">
               <button disabled={busy || !curN} onClick={() => run('در حال ساخت PDF…', async () => { const r = await exportPagePdf(pages[current]); downloadBlob(r.blob, `${base}-صفحه-${curN}.pdf`); return r.skipped ? 'حاشیه‌نویسی صفحهٔ چرخیده در فایل نیامد.' : 'فایل ذخیره شد.'; })}
