@@ -24,7 +24,8 @@ import { safeName } from './utils';
 
 const HIST_MAX = 100;
 type Hist = { past: Obj[][]; future: Obj[][] };
-const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5, straighten: false };
+const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5 };
+const STRAIGHTEN_KEY = 'smartwb.straighten';
 const DEFAULT_CFG: Record<Tool, ToolCfg> = {
   select: { color: '#111827', width: 1, opacity: 1, ...TXT },
   pen: { color: '#111827', width: 4, opacity: 1, ...TXT },
@@ -41,6 +42,9 @@ export default function App() {
   const [cfgs, setCfgs] = useState(DEFAULT_CFG);
   const [views, setViews] = useState<Record<string, View>>({});
   const [sel, setSel] = useState<string[]>([]);
+  // اصلاح خودکار خط: پیش‌فرض خاموش و ماندگار (روی همین دستگاه به یاد سپرده می‌شود)
+  const [straighten, setStraightenState] = useState<boolean>(() => { try { return localStorage.getItem(STRAIGHTEN_KEY) === '1'; } catch { return false; } });
+  const setStraighten = (v: boolean) => { setStraightenState(v); try { localStorage.setItem(STRAIGHTEN_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
   const [panel, setPanel] = useState<'math' | 'pdf' | 'rec' | null>(null);
   const [full, setFull] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
@@ -296,7 +300,7 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col bg-slate-200">
-      <TopBar
+      <TopBar straighten={straighten} setStraighten={setStraighten}
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
         canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
         panel={panel} setPanel={setPanel} full={full} toggleFull={toggleFull} recording={recorder.state.status === 'recording' || recorder.state.status === 'paused'}
@@ -307,10 +311,10 @@ export default function App() {
         />
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-hidden">
           <Board
-            key={page.id} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} view={view} setView={setView}
+            key={page.id} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} straighten={straighten} view={view} setView={setView}
             onCommit={commit} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
           />
-          <OptionsBar tool={tool} cfg={cfgs[tool]} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
+          <OptionsBar tool={tool} cfg={cfgs[tool]} straighten={straighten} setStraighten={setStraighten} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
           {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
           {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={(i) => setDoc({ ...doc, current: i })} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {panel === 'rec' && <RecordingPanel state={recorder.state} rec={recorder.rec} version={recVersion} focusId={recFocus} onClose={() => setPanel(null)} />}

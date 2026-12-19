@@ -1,4 +1,4 @@
-import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize } from 'lucide-react';
+import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize, Sparkles } from 'lucide-react';
 
 interface Props {
   name: string;
@@ -15,6 +15,8 @@ interface Props {
   recording: boolean;
   full: boolean;
   toggleFull: () => void;
+  straighten: boolean;
+  setStraighten: (v: boolean) => void;
 }
 
 const Btn = ({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) => (
@@ -42,6 +44,11 @@ export default function TopBar(p: Props) {
           <Icon size={18} />{label}{id === 'rec' && p.recording && <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" aria-label="در حال ضبط" />}
         </button>
       ))}
+      <button onClick={() => p.setStraighten(!p.straighten)} aria-pressed={p.straighten}
+        title="وقتی روشن است، خط‌های تقریباً راست و دایره‌های تقریباً گرد اصلاح می‌شوند. برای نوشتن دست‌خط، خاموش بگذارید."
+        className={`flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${p.straighten ? 'bg-accent' : 'bg-white/10 hover:bg-white/20'}`}>
+        <Sparkles size={18} />اصلاح خودکار خط: {p.straighten ? 'روشن' : 'خاموش'}
+      </button>
       <div className="ms-auto flex items-center gap-1">
         <Btn label="بازگشت (Ctrl+Z)" onClick={p.undo} disabled={!p.canUndo}><Undo2 size={20} /></Btn>
         <Btn label="انجام مجدد (Ctrl+Y)" onClick={p.redo} disabled={!p.canRedo}><Redo2 size={20} /></Btn>

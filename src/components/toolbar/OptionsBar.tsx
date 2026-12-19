@@ -2,7 +2,7 @@ import { Bold, Italic } from 'lucide-react';
 import { DRAW_SHAPES, FONTS, SHAPE_LABELS, type ShapeKind, type Tool, type ToolCfg } from '../../types';
 
 const COLORS = ['#111827', '#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#ec4899', '#ffffff'];
-interface Props { tool: Tool; cfg: ToolCfg; setCfg: (c: Partial<ToolCfg>) => void }
+interface Props { tool: Tool; cfg: ToolCfg; setCfg: (c: Partial<ToolCfg>) => void; straighten: boolean; setStraighten: (v: boolean) => void }
 
 const Chip = ({ on, onClick, children, label }: { on: boolean; onClick: () => void; children: React.ReactNode; label?: string }) => (
   <button aria-pressed={on} aria-label={label} onClick={onClick}
@@ -17,7 +17,7 @@ const Range = ({ label, min, max, value, onChange, show }: { label: string; min:
 );
 
 /** نوار گزینه‌های افقی ابزار فعال (رنگ، ضخامت و …) */
-export default function OptionsBar({ tool, cfg, setCfg }: Props) {
+export default function OptionsBar({ tool, cfg, setCfg, straighten, setStraighten }: Props) {
   if (tool === 'select' || tool === 'hand') return null;
   const colorful = tool !== 'eraser';
   return (
@@ -56,7 +56,7 @@ export default function OptionsBar({ tool, cfg, setCfg }: Props) {
       )}
       {tool === 'eraser' && <Range label="اندازه پاک‌کن" min={8} max={80} value={cfg.width} onChange={(v) => setCfg({ width: v })} />}
       {tool === 'marker' && <Range label="شفافیت" min={10} max={100} value={Math.round(cfg.opacity * 100)} onChange={(v) => setCfg({ opacity: v / 100 })} show={`${v100(cfg.opacity)}٪`} />}
-      {tool === 'pen' && <Chip on={cfg.straighten} onClick={() => setCfg({ straighten: !cfg.straighten })}>صاف‌کردن خودکار</Chip>}
+      {tool === 'pen' && <Chip on={straighten} onClick={() => setStraighten(!straighten)}>اصلاح خودکار خط: {straighten ? 'روشن' : 'خاموش'}</Chip>}
     </div>
   );
 }

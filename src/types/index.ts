@@ -33,5 +33,5 @@ export interface View { x: number; y: number; scale: number }
 export interface ToolCfg {
   color: string; width: number; opacity: number;
   fontSize: number; family: string; bold: boolean; italic: boolean;
-  fill: boolean; shape: ShapeKind; sides: number; straighten: boolean;
+  fill: boolean; shape: ShapeKind; sides: number;
 }

@@ -5,11 +5,16 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "predev": "node scripts/copy-ffmpeg.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/copy-ffmpeg.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@ffmpeg/core": "^0.12.6",
+    "@ffmpeg/ffmpeg": "^0.12.10",
+    "@ffmpeg/util": "^0.12.1",
     "@fontsource/vazirmatn": "^5.1.0",
     "konva": "^9.3.18",
     "lucide-react": "^0.468.0",

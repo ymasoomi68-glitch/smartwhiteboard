@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, Circle, Download, Pencil, Trash2, RotateCcw, Mic, Monitor, AppWindow, Presentation } from 'lucide-react';
+import { X, Circle, Download, Pencil, Trash2, RotateCcw, Mic, Monitor, AppWindow, Presentation, Send } from 'lucide-react';
+import ShadDialog from './ShadDialog';
 import { kvGet, kvSet } from '../../services/storage/db';
 import { deleteRecording, extOf, getRecording, listRecordings, renameRecording, storageInfo, type RecMeta } from '../../services/recording/videoStore';
 import { AUDIO_KBPS, DEFAULT_KBPS, DEFAULT_SETTINGS, type RecMode, type RecSettings } from '../../features/screen-recorder/settings';
@@ -41,6 +42,7 @@ export default function RecordingPanel({ state, rec, version, focusId, onClose }
   const [store, setStore] = useState<{ used: number; quota: number } | null>(null);
   const [rn, setRn] = useState<{ id: string; v: string } | null>(null);
   const [micMsg, setMicMsg] = useState('');
+  const [shad, setShad] = useState<RecMeta | null>(null);
   const loaded = useRef(false);
   const sup = supportInfo();
   const busy = state.status !== 'idle';
@@ -169,9 +171,10 @@ export default function RecordingPanel({ state, rec, version, focusId, onClose }
               <Player meta={cur} />
               <div className="text-xs text-slate-600">
                 {fmtTime(cur.duration)} • {fmtSize(cur.size)} • {fa(cur.h)}p • {extOf(cur.mime) === 'mp4' ? 'MP4' : 'WebM'}
-                {extOf(cur.mime) === 'webm' && <span className="mt-0.5 block text-amber-700">این فایل WebM است؛ تبدیل به MP4 برای شاد در مرحلهٔ بعد اضافه می‌شود.</span>}
+                {extOf(cur.mime) === 'webm' && <span className="mt-0.5 block text-amber-700">این فایل WebM است؛ برای ارسال در شاد با دکمهٔ «آماده‌سازی برای شاد» آن را به MP4 تبدیل کنید.</span>}
               </div>
               <div className="flex flex-wrap gap-1.5">
+                <button onClick={() => setShad(cur)} className="flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-bold text-white"><Send size={16} />آماده‌سازی برای شاد</button>
                 <button onClick={() => download(cur)} className="flex items-center gap-1 rounded-lg bg-slate9 px-3 py-1.5 text-sm text-white"><Download size={16} />دانلود</button>
                 <button onClick={() => { if (confirm('این ویدئو حذف شود و ضبط جدیدی انجام دهید؟')) { remove(cur).then(() => setTab('rec')); } }} className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50"><RotateCcw size={16} />ضبط مجدد</button>
               </div>
@@ -201,6 +204,7 @@ export default function RecordingPanel({ state, rec, version, focusId, onClose }
           {store && <p className="mt-1 text-xs text-slate-500">فضای مرورگر: {fmtSize(store.used)} از حدود {fmtSize(store.quota)}</p>}
         </div>
       )}
+      {shad && <ShadDialog meta={shad} onClose={() => setShad(null)} onSaved={(id) => { reload(); setSel(id); }} onDownloadOriginal={() => download(shad)} />}
     </section>
   );
 }

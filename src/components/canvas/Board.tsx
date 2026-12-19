@@ -12,7 +12,7 @@ import { cursorFor } from '../../utils/cursors';
 import { refine } from '../../features/drawing/refine';
 
 interface Props {
-  objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; view: View;
+  objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; straighten: boolean; view: View;
   setView: (v: View) => void; onCommit: (o: Obj[]) => void;
   sel: string[]; setSel: (s: string[]) => void; stageRef: RefObject<Konva.Stage>; pdf?: PdfRef;
 }
@@ -22,7 +22,7 @@ const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
 const LINE_PX = 33; // تبدیل deltaMode=خط به پیکسل
 type P2 = { x: number; y: number };
 
-export default function Board({ objects, bg, tool, cfg, view, setView, onCommit, sel, setSel, stageRef, pdf }: Props) {
+export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const layerRef = useRef<Konva.Layer>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -181,7 +181,7 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
       setEditing({ kind: 'text', isNew: true, obj: { ...baseObj(x, y), type: 'text', text: '', fontSize: cfg.fontSize, family: cfg.family, bold: cfg.bold, italic: cfg.italic, color: cfg.color } });
     } else if (cur) {
       if (cur.type === 'stroke') {
-        const r = cur.points.length > 2 ? refine(cur.points, cur.kind === 'pen' && cfg.straighten) : null;
+        const r = cur.points.length > 2 ? refine(cur.points, cur.kind === 'pen' && straighten) : null;
         if (r && r.type !== 'stroke')
           onCommit([...objects, { ...baseObj(r.x, r.y), type: 'shape', shape: r.type === 'line' ? 'line' : 'ellipse', dx: r.dx, dy: r.dy, color: cur.color, width: cur.width, fill: false, sides: 5 }]);
         else {
