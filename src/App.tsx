@@ -5,6 +5,9 @@ import Toolbar from './components/toolbar/Toolbar';
 import TopBar from './components/toolbar/TopBar';
 import PageBar from './components/toolbar/PageBar';
 import SelectionBar from './components/toolbar/SelectionBar';
+import OptionsBar from './components/toolbar/OptionsBar';
+import MathLab from './components/math-tools/MathLab';
+import { dashed, type Gen } from './features/math-kit';
 import { kvGet, kvSet } from './services/storage/db';
 import { migrate } from './services/storage/migrate';
 import type { Bg, Doc, Obj, Page, Tool, ToolCfg, View } from './types';
@@ -12,7 +15,7 @@ import { baseObj, newDoc, newPage, uid } from './utils';
 import { loadImageFile } from './utils/image';
 
 type Hist = { past: Obj[][]; future: Obj[][] };
-const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5 };
+const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5, straighten: true };
 const DEFAULT_CFG: Record<Tool, ToolCfg> = {
   select: { color: '#111827', width: 1, opacity: 1, ...TXT },
   pen: { color: '#111827', width: 4, opacity: 1, ...TXT },
@@ -29,6 +32,7 @@ export default function App() {
   const [cfgs, setCfgs] = useState(DEFAULT_CFG);
   const [views, setViews] = useState<Record<string, View>>({});
   const [sel, setSel] = useState<string[]>([]);
+  const [mathOpen, setMathOpen] = useState(false);
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const hist = useRef<Record<string, Hist>>({});
   const clip = useRef<Obj[]>([]);
@@ -131,6 +135,46 @@ export default function App() {
     none: () => setSel([]),
   };
 
+  const insertGen = (g: Gen) => {
+    const c = center(), gid = uid();
+    const made = g.objs.map((o) => ({ ...o, id: uid(), x: o.x + c.x - g.w / 2, y: o.y + c.y - g.h / 2, groupId: gid }) as Obj);
+    commit([...objs, ...made]); setSel(made.map((o) => o.id)); setTool('select');
+  };
+  const bounds = () => {
+    const st = stageRef.current;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const o of selObjs) {
+      const n = st?.findOne('#' + o.id);
+      if (!n) continue;
+      const r = n.getClientRect({ relativeTo: st! });
+      x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.width); y1 = Math.max(y1, r.y + r.height);
+    }
+    return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
+  };
+  /** کپی آینه‌ای نسبت به لبهٔ راست (افقی) یا لبهٔ پایین (عمودی) انتخاب، همراه با محور تقارن */
+  const mirror = (m: 'h' | 'v') => {
+    const b = bounds();
+    if (!b) return;
+    const gid = uid(), flip = new Map<string, string>();
+    const made = selObjs.map((o) => {
+      if (o.groupId && !flip.has(o.groupId)) flip.set(o.groupId, uid());
+      const base = { ...o, id: uid(), locked: false, groupId: o.groupId ? flip.get(o.groupId) : gid, rotation: -o.rotation };
+      return (m === 'h' ? { ...base, x: 2 * b.x1 - o.x, scaleX: -o.scaleX } : { ...base, y: 2 * b.y1 - o.y, scaleY: -o.scaleY }) as Obj;
+    });
+    const axis = m === 'h' ? dashed(b.x1, b.y0 - 20, b.x1, b.y1 + 20, { color: '#9333ea', width: 2 }) : dashed(b.x0 - 20, b.y1, b.x1 + 20, b.y1, { color: '#9333ea', width: 2 });
+    commit([...objs, axis as Obj, ...made]); setSel(made.map((o) => o.id));
+  };
+  const rot90 = () => {
+    const b = bounds();
+    if (!b) return;
+    const px = (b.x0 + b.x1) / 2, py = (b.y0 + b.y1) / 2, shift = b.x1 - b.x0 + 40, gm = new Map<string, string>();
+    const made = selObjs.map((o) => {
+      if (o.groupId && !gm.has(o.groupId)) gm.set(o.groupId, uid());
+      return { ...o, id: uid(), locked: false, groupId: o.groupId && gm.get(o.groupId), x: px - (o.y - py) + shift, y: py + (o.x - px), rotation: o.rotation + 90 } as Obj;
+    });
+    commit([...objs, ...made]); setSel(made.map((o) => o.id));
+  };
+
   const pickImage = async (f?: File) => {
     if (!f) return;
     try {
@@ -170,22 +214,24 @@ export default function App() {
       <TopBar
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
         canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
+        mathOpen={mathOpen} toggleMath={() => setMathOpen((o) => !o)}
       />
       <div className="flex min-h-0 flex-1">
         <Toolbar
-          tool={tool} setTool={setTool} cfg={cfgs[tool]} onImage={() => fileRef.current?.click()} onTable={addTable}
-          setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))}
+          tool={tool} setTool={setTool} onImage={() => fileRef.current?.click()} onTable={addTable}
         />
         <main className="relative min-w-0 flex-1 overflow-hidden">
           <Board
             key={page.id} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} view={view} setView={setView}
             onCommit={commit} sel={sel} setSel={setSel} stageRef={stageRef}
           />
+          <OptionsBar tool={tool} cfg={cfgs[tool]} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
+          {mathOpen && <MathLab onInsert={insertGen} onClose={() => setMathOpen(false)} />}
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
               objs={selObjs} canPaste={clip.current.length > 0}
               a={{
-                copy, cut: act.current.cut, paste, del, order, patch: patchSel,
+                copy, cut: act.current.cut, paste, del, order, mirror, rot90, patch: patchSel,
                 lock: () => { const v = !selObjs.every((o) => o.locked); patchSel((o) => ({ ...o, locked: v })); },
                 group: () => { const g = uid(); patchSel((o) => ({ ...o, groupId: g })); },
                 ungroup: () => patchSel((o) => ({ ...o, groupId: undefined })),

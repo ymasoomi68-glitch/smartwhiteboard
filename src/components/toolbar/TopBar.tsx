@@ -1,4 +1,4 @@
-import { Undo2, Redo2, Trash2, Download } from 'lucide-react';
+import { Undo2, Redo2, Trash2, Download, FlaskConical } from 'lucide-react';
 
 interface Props {
   name: string;
@@ -10,6 +10,8 @@ interface Props {
   redo: () => void;
   clear: () => void;
   exportPng: () => void;
+  mathOpen: boolean;
+  toggleMath: () => void;
 }
 
 const Btn = ({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) => (
@@ -31,6 +33,10 @@ export default function TopBar(p: Props) {
         className="w-48 rounded-md bg-white/10 px-2 py-1 text-sm outline-none focus:bg-white/20"
       />
       <span className={`text-xs ${p.status === 'error' ? 'text-red-300' : 'text-white/70'}`} role="status">{msg}</span>
+      <button onClick={p.toggleMath} aria-pressed={p.mathOpen}
+        className={`flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${p.mathOpen ? 'bg-accent' : 'bg-white/10 hover:bg-white/20'}`}>
+        <FlaskConical size={18} />آزمایشگاه ریاضی
+      </button>
       <div className="ms-auto flex items-center gap-1">
         <Btn label="بازگشت (Ctrl+Z)" onClick={p.undo} disabled={!p.canUndo}><Undo2 size={20} /></Btn>
         <Btn label="انجام مجدد (Ctrl+Y)" onClick={p.redo} disabled={!p.canRedo}><Redo2 size={20} /></Btn>

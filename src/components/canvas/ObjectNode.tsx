@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Group, Line, Arrow, Rect, Circle, Ellipse, Path, Text, Image as KImage } from 'react-konva';
+import { Group, Line, Arrow, Rect, Circle, Ellipse, Path, Text, Wedge, Shape, Image as KImage } from 'react-konva';
 import type Konva from 'konva';
 import type { ImageObj, Obj, ShapeObj, TableObj, TextObj } from '../../types';
 import { fa } from '../../utils';
@@ -19,7 +19,7 @@ function useImg(src: string) {
 function ShapeView({ o }: { o: ShapeObj }) {
   const { dx, dy } = o, ax = Math.abs(dx), ay = Math.abs(dy);
   const common = { stroke: o.color, strokeWidth: o.width, lineCap: 'round' as const, lineJoin: 'round' as const, hitStrokeWidth: Math.max(o.width, 14) };
-  const f = o.fill ? o.color + '2e' : undefined;
+  const f = o.fillColor ?? (o.fill ? o.color + '2e' : undefined);
   const sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
   switch (o.shape) {
     case 'line': return <Line points={[0, 0, dx, dy]} {...common} />;
@@ -60,6 +60,23 @@ function ShapeView({ o }: { o: ShapeObj }) {
       const cx = dx / 2 + (-dy / L) * off, cy = dy / 2 + (dx / L) * off;
       return <Path data={`M0 0 Q${cx} ${cy} ${dx} ${dy}`} {...common} />;
     }
+    case 'wedge': return <Wedge radius={dx} angle={o.sweep ?? 90} rotation={o.a0 ?? 0} fill={f} {...common} />;
+    case 'poly': return <Line closed={!o.open} points={o.pts ?? []} fill={o.open ? undefined : f} {...common} />;
+    case 'grid': {
+      const cols = o.cols ?? 1, rows = o.rows ?? 1;
+      return (
+        <>
+          <Rect width={dx} height={dy} fill={f} {...common} />
+          <Shape listening={false} stroke={o.color} strokeWidth={Math.max(1, o.width / 2)}
+            sceneFunc={(ctx, shape) => {
+              ctx.beginPath();
+              for (let i = 1; i < cols; i++) { ctx.moveTo((i * dx) / cols, 0); ctx.lineTo((i * dx) / cols, dy); }
+              for (let i = 1; i < rows; i++) { ctx.moveTo(0, (i * dy) / rows); ctx.lineTo(dx, (i * dy) / rows); }
+              ctx.strokeShape(shape);
+            }} />
+        </>
+      );
+    }
     case 'angle': {
       const L = Math.hypot(dx, dy) || 1, a = Math.atan2(dy, dx), r = L * 0.28, arc: number[] = [];
       for (let i = 0; i <= 24; i++) { const t = (a * i) / 24; arc.push(r * Math.cos(t), r * Math.sin(t)); }
@@ -77,7 +94,7 @@ function ShapeView({ o }: { o: ShapeObj }) {
 
 const TextView = ({ o }: { o: TextObj }) => (
   <Text
-    text={o.text} fontSize={o.fontSize} fill={o.color} lineHeight={1.4}
+    text={o.text} width={o.w} align={o.align} fontSize={o.fontSize} fill={o.color} lineHeight={1.4}
     fontFamily={`${o.family}, Vazirmatn, sans-serif`}
     fontStyle={[o.italic ? 'italic' : '', o.bold ? 'bold' : ''].filter(Boolean).join(' ') || 'normal'}
   />

@@ -6,6 +6,8 @@ import ObjectNode from './ObjectNode';
 import TextEditor from './TextEditor';
 import type { Bg, Obj, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
 import { baseObj, hitStroke, toLocal } from '../../utils';
+import { cursorFor } from '../../utils/cursors';
+import { refine } from '../../features/drawing/refine';
 
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; view: View;
@@ -15,7 +17,6 @@ interface Props {
 type Editing = { kind: 'text'; obj: TextObj; isNew?: boolean } | { kind: 'cell'; obj: TableObj; r: number; c: number };
 
 const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
-const CURSORS: Record<Tool, string> = { select: 'default', pen: 'crosshair', marker: 'crosshair', eraser: 'cell', text: 'text', shape: 'crosshair', hand: 'grab' };
 
 export default function Board({ objects, bg, tool, cfg, view, setView, onCommit, sel, setSel, stageRef }: Props) {
   const box = useRef<HTMLDivElement>(null);
@@ -71,6 +72,11 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
     if (editing || tool === 'hand' || (e.evt.pointerType === 'mouse' && e.evt.button !== 0)) return;
     const { x, y } = pos();
     start.current = { x, y };
+    if (e.target.findAncestor('Transformer', true)) return; // کلیک روی دستگیره‌های تغییر اندازه/چرخش
+    if (tool === 'text') {
+      const tn = e.target.findAncestor('.obj', true), to = tn && objects.find((q) => q.id === tn.id());
+      if (to?.type === 'text' && !to.locked) { setEditing({ kind: 'text', obj: to }); return; }
+    }
     if (tool === 'select') {
       const n = e.target.findAncestor('.obj', true);
       const add = e.evt.shiftKey || e.evt.ctrlKey || e.evt.metaKey;
@@ -130,8 +136,13 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
       setEditing({ kind: 'text', isNew: true, obj: { ...baseObj(x, y), type: 'text', text: '', fontSize: cfg.fontSize, family: cfg.family, bold: cfg.bold, italic: cfg.italic, color: cfg.color } });
     } else if (cur) {
       if (cur.type === 'stroke') {
-        const p = cur.points.length === 2 ? [...cur.points, cur.points[0] + 0.01, cur.points[1]] : cur.points;
-        onCommit([...objects, { ...cur, points: p }]);
+        const r = cur.points.length > 2 ? refine(cur.points, cur.kind === 'pen' && cfg.straighten) : null;
+        if (r && r.type !== 'stroke')
+          onCommit([...objects, { ...baseObj(r.x, r.y), type: 'shape', shape: r.type === 'line' ? 'line' : 'ellipse', dx: r.dx, dy: r.dy, color: cur.color, width: cur.width, fill: false, sides: 5 }]);
+        else {
+          const p = r ? r.points : [...cur.points, cur.points[0] + 0.01, cur.points[1]];
+          onCommit([...objects, { ...cur, points: p }]);
+        }
       } else if (cur.type === 'shape' && Math.hypot(cur.dx, cur.dy) > 4) onCommit([...objects, cur]);
       setCur(null);
     }
@@ -223,7 +234,7 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
 
   const shown = live ?? objects;
   return (
-    <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: CURSORS[tool] }}>
+    <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool) }}>
       <Stage
         ref={stageRef} width={size.w} height={size.h} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
         draggable={tool === 'hand'}
@@ -235,7 +246,7 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
         <Layer listening={false}>
           <Background bg={bg} view={view} w={size.w} h={size.h} />
         </Layer>
-        <Layer ref={layerRef} listening={tool === 'select'}>
+        <Layer ref={layerRef} listening={tool === 'select' || tool === 'text'}>
           {shown.map((o) => (
             <ObjectNode
               key={o.id} o={o} draggable={tool === 'select' && !o.locked}
