@@ -1,11 +1,11 @@
 export type Tool = 'select' | 'pen' | 'marker' | 'eraser' | 'text' | 'shape' | 'hand';
-export type Bg = 'white' | 'grid' | 'ruled' | 'dots' | 'math' | 'handwriting' | 'axes';
+export type Bg = 'white' | 'grid' | 'ruled' | 'dots' | 'math' | 'handwriting' | 'axes' | 'pdf';
 export type ShapeKind = 'line' | 'dashed' | 'arrow' | 'rect' | 'square' | 'circle' | 'ellipse' | 'triangle' | 'polygon' | 'curve' | 'arc' | 'angle' | 'wedge' | 'grid' | 'poly';
 export const DRAW_SHAPES: ShapeKind[] = ['line', 'dashed', 'arrow', 'rect', 'square', 'circle', 'ellipse', 'triangle', 'polygon', 'curve', 'arc', 'angle'];
 
 export const BG_LABELS: Record<Bg, string> = {
   white: 'سفید', grid: 'شطرنجی', ruled: 'خط‌دار', dots: 'نقطه‌ای',
-  math: 'دفتر ریاضی', handwriting: 'دفتر مشق', axes: 'محور مختصات',
+  math: 'دفتر ریاضی', handwriting: 'دفتر مشق', axes: 'محور مختصات', pdf: 'PDF',
 };
 export const SHAPE_LABELS: Record<ShapeKind, string> = {
   line: 'خط مستقیم', dashed: 'خط‌چین', arrow: 'فلش', rect: 'مستطیل', square: 'مربع', circle: 'دایره',
@@ -25,8 +25,10 @@ export interface ImageObj extends Base { type: 'image'; src: string; w: number; 
 export interface TableObj extends Base { type: 'table'; cells: string[][]; cw: number; ch: number; color: string }
 export type Obj = StrokeObj | ShapeObj | TextObj | ImageObj | TableObj;
 
-export interface Page { id: string; name: string; bg: Bg; objects: Obj[] }
-export interface Doc { name: string; pages: Page[]; current: number }
+export interface PdfRef { id: string; n: number; w: number; h: number }
+export interface Book { id: string; name: string; pages: number }
+export interface Page { id: string; name: string; bg: Bg; objects: Obj[]; pdf?: PdfRef }
+export interface Doc { name: string; pages: Page[]; current: number; books?: Book[] }
 export interface View { x: number; y: number; scale: number }
 export interface ToolCfg {
   color: string; width: number; opacity: number;

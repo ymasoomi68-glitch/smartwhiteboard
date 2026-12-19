@@ -7,11 +7,13 @@ import PageBar from './components/toolbar/PageBar';
 import SelectionBar from './components/toolbar/SelectionBar';
 import OptionsBar from './components/toolbar/OptionsBar';
 import MathLab from './components/math-tools/MathLab';
+import PdfPanel from './components/pdf-viewer/PdfPanel';
+import { deletePdf, importPdf } from './services/pdf/pdfStore';
 import { dashed, type Gen } from './features/math-kit';
 import { kvGet, kvSet } from './services/storage/db';
 import { migrate } from './services/storage/migrate';
-import type { Bg, Doc, Obj, Page, Tool, ToolCfg, View } from './types';
-import { baseObj, newDoc, newPage, uid } from './utils';
+import type { Bg, Book, Doc, Obj, Page, Tool, ToolCfg, View } from './types';
+import { baseObj, fa, newDoc, newPage, uid } from './utils';
 import { loadImageFile } from './utils/image';
 
 type Hist = { past: Obj[][]; future: Obj[][] };
@@ -32,7 +34,9 @@ export default function App() {
   const [cfgs, setCfgs] = useState(DEFAULT_CFG);
   const [views, setViews] = useState<Record<string, View>>({});
   const [sel, setSel] = useState<string[]>([]);
-  const [mathOpen, setMathOpen] = useState(false);
+  const [panel, setPanel] = useState<'math' | 'pdf' | null>(null);
+  const [full, setFull] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const hist = useRef<Record<string, Hist>>({});
   const clip = useRef<Obj[]>([]);
@@ -78,7 +82,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    const f = () => setFull(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', f);
+    return () => document.removeEventListener('fullscreenchange', f);
+  }, []);
+
   const page: Page | undefined = doc?.pages[doc.current];
+  const fitFor = (p: Page) => {
+    const W = mainRef.current?.clientWidth ?? 800, H = mainRef.current?.clientHeight ?? 600;
+    const s = Math.min((W - 40) / p.pdf!.w, (H - 40) / p.pdf!.h);
+    return { scale: s, x: (W - p.pdf!.w * s) / 2, y: (H - p.pdf!.h * s) / 2 };
+  };
+  // صفحهٔ PDF در اولین نمایش، متناسب با اندازهٔ پنجره جا می‌گیرد
+  useEffect(() => {
+    if (page?.pdf && !views[page.id]) setViews((s) => ({ ...s, [page.id]: fitFor(page) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page?.id]);
   const h = page ? (hist.current[page.id] ??= { past: [], future: [] }) : null;
 
   const updatePage = useCallback((fn: (p: Page) => Page) => {
@@ -191,6 +211,23 @@ export default function App() {
     insert({ ...baseObj(p.x - (c * 120) / 2, p.y - (r * 48) / 2), type: 'table', cells: Array.from({ length: r }, () => Array(c).fill('')), cw: 120, ch: 48, color: '#334155' });
   };
 
+  const addBook = async (file: File, progress: (m: string) => void) => {
+    const r = await importPdf(file, (n, t) => progress(`در حال آماده‌سازی… ${fa(n)} از ${fa(t)}`));
+    const np = r.sizes.map(([w, hh], i): Page => ({ id: uid(), name: `${r.name} – ${fa(i + 1)}`, bg: 'pdf', objects: [], pdf: { id: r.id, n: i + 1, w, h: hh } }));
+    setDoc((d) => d && { ...d, pages: [...d.pages, ...np], current: d.pages.length, books: [...(d.books ?? []), { id: r.id, name: r.name, pages: np.length }] });
+    return `کتاب «${r.name}» اضافه شد (${fa(np.length)} صفحه).`;
+  };
+  const removeBook = (b: Book) => {
+    deletePdf(b.id);
+    setDoc((d) => {
+      if (!d) return d;
+      const rest = d.pages.filter((p) => p.pdf?.id !== b.id);
+      const pages = rest.length ? rest : [newPage('صفحه ۱')];
+      return { ...d, pages, current: Math.min(d.current, pages.length - 1), books: (d.books ?? []).filter((x) => x.id !== b.id) };
+    });
+  };
+  const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => undefined); };
+
   const zoomBy = (f: number) => {
     const el = stageRef.current;
     const cx = (el?.width() ?? 0) / 2, cy = (el?.height() ?? 0) / 2;
@@ -214,19 +251,20 @@ export default function App() {
       <TopBar
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
         canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
-        mathOpen={mathOpen} toggleMath={() => setMathOpen((o) => !o)}
+        panel={panel} setPanel={setPanel} full={full} toggleFull={toggleFull}
       />
       <div className="flex min-h-0 flex-1">
         <Toolbar
           tool={tool} setTool={setTool} onImage={() => fileRef.current?.click()} onTable={addTable}
         />
-        <main className="relative min-w-0 flex-1 overflow-hidden">
+        <main ref={mainRef} className="relative min-w-0 flex-1 overflow-hidden">
           <Board
             key={page.id} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} view={view} setView={setView}
-            onCommit={commit} sel={sel} setSel={setSel} stageRef={stageRef}
+            onCommit={commit} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
           />
           <OptionsBar tool={tool} cfg={cfgs[tool]} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
-          {mathOpen && <MathLab onInsert={insertGen} onClose={() => setMathOpen(false)} />}
+          {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
+          {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={(i) => setDoc({ ...doc, current: i })} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
               objs={selObjs} canPaste={clip.current.length > 0}
@@ -257,7 +295,7 @@ export default function App() {
         }}
         rename={() => { const n = prompt('نام صفحه:', page.name)?.trim(); if (n) updatePage((p) => ({ ...p, name: n })); }}
         setBg={(bg: Bg) => updatePage((p) => ({ ...p, bg }))}
-        zoom={view.scale} zoomBy={zoomBy} resetZoom={() => setView({ x: 0, y: 0, scale: 1 })}
+        zoom={view.scale} zoomBy={zoomBy} resetZoom={() => setView(page.pdf ? fitFor(page) : { x: 0, y: 0, scale: 1 })}
       />
     </div>
   );

@@ -5,6 +5,16 @@ import type { ImageObj, Obj, ShapeObj, TableObj, TextObj } from '../../types';
 import { fa } from '../../utils';
 
 const cache = new Map<string, HTMLImageElement>();
+export function loadImage(src: string): Promise<HTMLImageElement> {
+  const hit = cache.get(src);
+  if (hit) return Promise.resolve(hit);
+  return new Promise((res, rej) => {
+    const i = new window.Image();
+    i.onload = () => { cache.set(src, i); res(i); };
+    i.onerror = () => rej(new Error('تصویر بارگذاری نشد'));
+    i.src = src;
+  });
+}
 function useImg(src: string) {
   const [img, set] = useState(cache.get(src));
   useEffect(() => {

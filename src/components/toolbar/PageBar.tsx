@@ -39,10 +39,10 @@ export default function PageBar(p: Props) {
       <B label="تغییر نام صفحه" onClick={p.rename}><Pencil size={18} /></B>
       <B label="حذف صفحه" onClick={p.del} disabled={p.pages.length === 1}><Trash2 size={18} /></B>
       <select
-        aria-label="پس‌زمینه" value={page.bg} onChange={(e) => p.setBg(e.target.value as Bg)}
-        className="ms-3 rounded-md bg-white/10 px-2 py-1 text-sm outline-none"
+        aria-label="پس‌زمینه" value={page.bg} onChange={(e) => p.setBg(e.target.value as Bg)} disabled={!!page.pdf}
+        className="ms-3 rounded-md bg-white/10 px-2 py-1 text-sm outline-none disabled:opacity-40"
       >
-        {(Object.keys(BG_LABELS) as Bg[]).map((b) => (
+        {(Object.keys(BG_LABELS) as Bg[]).filter((b) => b !== 'pdf' || page.pdf).map((b) => (
           <option key={b} value={b} className="text-black">{BG_LABELS[b]}</option>
         ))}
       </select>

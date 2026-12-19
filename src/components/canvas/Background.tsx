@@ -12,7 +12,7 @@ export default function Background({ bg, view, w, h }: Props) {
         const s = view.scale;
         const x0 = -view.x / s, y0 = -view.y / s, W = w / s, H = h / s;
         const x1 = x0 + W, y1 = y0 + H;
-        c.fillStyle = '#ffffff';
+        c.fillStyle = bg === 'pdf' ? '#cbd5e1' : '#ffffff';
         c.fillRect(x0, y0, W, H);
 
         const lines = (step: number, color: string, lw: number, horiz = true, vert = true) => {

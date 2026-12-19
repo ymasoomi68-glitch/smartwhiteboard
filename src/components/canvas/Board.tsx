@@ -4,7 +4,8 @@ import { Stage, Layer, Transformer, Rect } from 'react-konva';
 import Background from './Background';
 import ObjectNode from './ObjectNode';
 import TextEditor from './TextEditor';
-import type { Bg, Obj, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
+import PdfLayer from './PdfLayer';
+import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
 import { baseObj, hitStroke, toLocal } from '../../utils';
 import { cursorFor } from '../../utils/cursors';
 import { refine } from '../../features/drawing/refine';
@@ -12,13 +13,13 @@ import { refine } from '../../features/drawing/refine';
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; view: View;
   setView: (v: View) => void; onCommit: (o: Obj[]) => void;
-  sel: string[]; setSel: (s: string[]) => void; stageRef: RefObject<Konva.Stage>;
+  sel: string[]; setSel: (s: string[]) => void; stageRef: RefObject<Konva.Stage>; pdf?: PdfRef;
 }
 type Editing = { kind: 'text'; obj: TextObj; isNew?: boolean } | { kind: 'cell'; obj: TableObj; r: number; c: number };
 
 const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
 
-export default function Board({ objects, bg, tool, cfg, view, setView, onCommit, sel, setSel, stageRef }: Props) {
+export default function Board({ objects, bg, tool, cfg, view, setView, onCommit, sel, setSel, stageRef, pdf }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const layerRef = useRef<Konva.Layer>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -246,6 +247,7 @@ export default function Board({ objects, bg, tool, cfg, view, setView, onCommit,
         <Layer listening={false}>
           <Background bg={bg} view={view} w={size.w} h={size.h} />
         </Layer>
+        {pdf && <Layer listening={false}><PdfLayer pdf={pdf} scale={view.scale} /></Layer>}
         <Layer ref={layerRef} listening={tool === 'select' || tool === 'text'}>
           {shown.map((o) => (
             <ObjectNode

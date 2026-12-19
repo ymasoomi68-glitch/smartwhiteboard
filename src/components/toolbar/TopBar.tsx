@@ -1,4 +1,4 @@
-import { Undo2, Redo2, Trash2, Download, FlaskConical } from 'lucide-react';
+import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Maximize, Minimize } from 'lucide-react';
 
 interface Props {
   name: string;
@@ -10,8 +10,10 @@ interface Props {
   redo: () => void;
   clear: () => void;
   exportPng: () => void;
-  mathOpen: boolean;
-  toggleMath: () => void;
+  panel: 'math' | 'pdf' | null;
+  setPanel: (p: 'math' | 'pdf' | null) => void;
+  full: boolean;
+  toggleFull: () => void;
 }
 
 const Btn = ({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) => (
@@ -33,15 +35,18 @@ export default function TopBar(p: Props) {
         className="w-48 rounded-md bg-white/10 px-2 py-1 text-sm outline-none focus:bg-white/20"
       />
       <span className={`text-xs ${p.status === 'error' ? 'text-red-300' : 'text-white/70'}`} role="status">{msg}</span>
-      <button onClick={p.toggleMath} aria-pressed={p.mathOpen}
-        className={`flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${p.mathOpen ? 'bg-accent' : 'bg-white/10 hover:bg-white/20'}`}>
-        <FlaskConical size={18} />آزمایشگاه ریاضی
-      </button>
+      {([['math', 'آزمایشگاه ریاضی', FlaskConical], ['pdf', 'کتاب PDF', BookOpen]] as const).map(([id, label, Icon]) => (
+        <button key={id} onClick={() => p.setPanel(p.panel === id ? null : id)} aria-pressed={p.panel === id}
+          className={`flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${p.panel === id ? 'bg-accent' : 'bg-white/10 hover:bg-white/20'}`}>
+          <Icon size={18} />{label}
+        </button>
+      ))}
       <div className="ms-auto flex items-center gap-1">
         <Btn label="بازگشت (Ctrl+Z)" onClick={p.undo} disabled={!p.canUndo}><Undo2 size={20} /></Btn>
         <Btn label="انجام مجدد (Ctrl+Y)" onClick={p.redo} disabled={!p.canRedo}><Redo2 size={20} /></Btn>
         <Btn label="پاک کردن صفحه" onClick={p.clear}><Trash2 size={20} /></Btn>
         <Btn label="ذخیرهٔ صفحه به‌صورت تصویر" onClick={p.exportPng}><Download size={20} /></Btn>
+        <Btn label={p.full ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} onClick={p.toggleFull}>{p.full ? <Minimize size={20} /> : <Maximize size={20} />}</Btn>
       </div>
     </header>
   );
