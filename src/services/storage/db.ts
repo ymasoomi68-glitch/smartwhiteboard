@@ -39,3 +39,20 @@ export async function kvDelete(key: string): Promise<void> {
     tx.onerror = () => rej(tx.error);
   });
 }
+export async function kvKeys(): Promise<string[]> {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const q = db.transaction(STORE).objectStore(STORE).getAllKeys();
+    q.onsuccess = () => res(q.result as string[]);
+    q.onerror = () => rej(q.error);
+  });
+}
+export async function kvClear(): Promise<void> {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).clear();
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}

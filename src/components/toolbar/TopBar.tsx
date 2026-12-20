@@ -1,4 +1,4 @@
-import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize, Sparkles } from 'lucide-react';
+import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize, Sparkles, Settings } from 'lucide-react';
 
 interface Props {
   name: string;
@@ -10,8 +10,9 @@ interface Props {
   redo: () => void;
   clear: () => void;
   exportPng: () => void;
-  panel: 'math' | 'pdf' | 'rec' | null;
-  setPanel: (p: 'math' | 'pdf' | 'rec' | null) => void;
+  panel: 'math' | 'pdf' | 'rec' | 'settings' | null;
+  setPanel: (p: 'math' | 'pdf' | 'rec' | 'settings' | null) => void;
+  errorText?: string;
   recording: boolean;
   full: boolean;
   toggleFull: () => void;
@@ -29,7 +30,7 @@ const Btn = ({ label, onClick, disabled, children }: { label: string; onClick: (
 );
 
 export default function TopBar(p: Props) {
-  const msg = p.status === 'saved' ? 'ذخیره شد' : p.status === 'saving' ? 'در حال ذخیره…' : 'خطا در ذخیره‌سازی';
+  const msg = p.status === 'saved' ? 'ذخیره شد' : p.status === 'saving' ? 'در حال ذخیره…' : p.errorText || 'خطا در ذخیره‌سازی';
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 bg-slate9 px-3 text-white">
       <h1 className="text-base font-bold">تخته مجازی هوشمند</h1>
@@ -54,6 +55,7 @@ export default function TopBar(p: Props) {
         <Btn label="انجام مجدد (Ctrl+Y)" onClick={p.redo} disabled={!p.canRedo}><Redo2 size={20} /></Btn>
         <Btn label="پاک کردن صفحه" onClick={p.clear}><Trash2 size={20} /></Btn>
         <Btn label="ذخیرهٔ صفحه به‌صورت تصویر" onClick={p.exportPng}><Download size={20} /></Btn>
+        <Btn label="تنظیمات، پروژه‌ها و پشتیبان‌گیری" onClick={() => p.setPanel(p.panel === 'settings' ? null : 'settings')}><Settings size={20} /></Btn>
         <Btn label={p.full ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} onClick={p.toggleFull}>{p.full ? <Minimize size={20} /> : <Maximize size={20} />}</Btn>
       </div>
     </header>

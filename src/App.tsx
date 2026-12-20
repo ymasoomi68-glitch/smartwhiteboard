@@ -10,13 +10,16 @@ import MathLab from './components/math-tools/MathLab';
 import PdfPanel from './components/pdf-viewer/PdfPanel';
 import RecordingPanel from './components/recording/RecordingPanel';
 import RecorderBar from './components/recording/RecorderBar';
+import SettingsPanel from './components/settings/SettingsPanel';
+import PwaBanner from './components/settings/PwaBanner';
 import { useRecorder } from './hooks/useRecorder';
 import { saveRecording } from './services/recording/videoStore';
 import { fmtDate } from './utils/format';
 import { deletePdf, importPdf } from './services/pdf/pdfStore';
 import { dashed, type Gen } from './features/math-kit';
 import { kvGet, kvSet } from './services/storage/db';
-import { migrate } from './services/storage/migrate';
+import { createProject, deleteProject, listProjects, loadInitial, loadProject, renameProject, saveProject, setCurrentProject } from './services/storage/projects';
+import { requestPersist, wipeAll } from './services/storage/usage';
 import type { Bg, Book, Doc, Obj, Page, Tool, ToolCfg, View } from './types';
 import { baseObj, fa, newDoc, newPage, uid } from './utils';
 import { loadImageFile } from './utils/image';
@@ -45,7 +48,9 @@ export default function App() {
   // اصلاح خودکار خط: پیش‌فرض خاموش و ماندگار (روی همین دستگاه به یاد سپرده می‌شود)
   const [straighten, setStraightenState] = useState<boolean>(() => { try { return localStorage.getItem(STRAIGHTEN_KEY) === '1'; } catch { return false; } });
   const setStraighten = (v: boolean) => { setStraightenState(v); try { localStorage.setItem(STRAIGHTEN_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
-  const [panel, setPanel] = useState<'math' | 'pdf' | 'rec' | null>(null);
+  const [panel, setPanel] = useState<'math' | 'pdf' | 'rec' | 'settings' | null>(null);
+  const [projVer, setProjVer] = useState(0), [errorText, setErrorText] = useState('');
+  const projectIdRef = useRef<string | null>(null), [projectId, setProjectId] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
@@ -73,18 +78,68 @@ export default function App() {
   useEffect(() => { if (recorder.state.status === 'countdown') setPanel(null); }, [recorder.state.status]);
 
   useEffect(() => {
-    kvGet<Doc>('doc')
-      .then((d) => setDoc(d && d.pages?.length ? migrate(d) : newDoc()))
-      .catch(() => { setDoc(newDoc()); setStatus('error'); });
+    loadInitial()
+      .then((r) => { projectIdRef.current = r.id; setProjectId(r.id); setDoc(r.doc); })
+      .catch(() => { setDoc(newDoc()); setStatus('error'); setErrorText('ذخیره‌سازی مرورگر در دسترس نیست'); });
+  }, []);
+  // تنظیمات ابزارها (رنگ، ضخامت، …) ماندگار می‌شود
+  useEffect(() => {
+    kvGet<Record<string, Partial<ToolCfg>>>('tool-cfgs').then((c) => {
+      if (c) setCfgs((s) => Object.fromEntries((Object.keys(s) as Tool[]).map((k) => [k, { ...s[k], ...(c[k] ?? {}) }])) as Record<Tool, ToolCfg>);
+    }).catch(() => undefined);
+  }, []);
+  useEffect(() => { const t = setTimeout(() => kvSet('tool-cfgs', cfgs).catch(() => undefined), 800); return () => clearTimeout(t); }, [cfgs]);
+  // درخواست ذخیرهٔ پایدار پس از اولین تعامل کاربر
+  useEffect(() => {
+    const f = () => { requestPersist(); window.removeEventListener('pointerdown', f); };
+    window.addEventListener('pointerdown', f);
+    return () => window.removeEventListener('pointerdown', f);
   }, []);
 
   const first = useRef(true);
   const docRef = useRef<Doc | null>(null), dirty = useRef(false);
-  const flush = () => {
-    if (!dirty.current || !docRef.current) return;
+  const flush = async () => {
+    if (!dirty.current || !docRef.current || !projectIdRef.current) return;
     dirty.current = false;
-    kvSet('doc', docRef.current).then(() => setStatus(dirty.current ? 'saving' : 'saved')).catch(() => setStatus('error'));
+    try { await saveProject(projectIdRef.current, docRef.current); setErrorText(''); setStatus(dirty.current ? 'saving' : 'saved'); }
+    catch (e) {
+      dirty.current = true;
+      setErrorText((e as { name?: string }).name === 'QuotaExceededError' ? 'حافظهٔ مرورگر پر است؛ ویدئوها یا کتاب‌های قدیمی را حذف کنید' : 'خطا در ذخیره‌سازی');
+      setStatus('error');
+    }
   };
+  /** بارگذاری یک پروژه در برنامه؛ ذخیرهٔ بی‌دلیل را رد می‌کند */
+  const adopt = (id: string, d: Doc) => {
+    projectIdRef.current = id; setProjectId(id);
+    first.current = true; docRef.current = d; dirty.current = false;
+    hist.current = {}; setViews({}); setSel([]); setDoc(d); setStatus('saved');
+  };
+  const switchProject = async (id: string) => {
+    if (id === projectIdRef.current) return;
+    await flush();
+    const d = await loadProject(id);
+    if (!d) { alert('پروژه پیدا نشد.'); return; }
+    await setCurrentProject(id); adopt(id, d); setProjVer((v) => v + 1);
+  };
+  const newProject = async () => { await flush(); const c = await createProject('پروژهٔ جدید'); await setCurrentProject(c.id); adopt(c.id, c.doc); setProjVer((v) => v + 1); };
+  const renameProj = async (id: string, name: string) => {
+    if (id === projectIdRef.current) setDoc((d) => d && { ...d, name }); else await renameProject(id, name);
+    setProjVer((v) => v + 1);
+  };
+  const deleteProj = async (id: string) => {
+    if (id === projectIdRef.current) {
+      await flush();
+      let next = (await listProjects()).find((m) => m.id !== id), nd = next ? await loadProject(next.id) : null, nid = next?.id ?? '';
+      if (!nd) { const c = await createProject('تخته بدون نام'); nid = c.id; nd = c.doc; }
+      await deleteProject(id); await setCurrentProject(nid); adopt(nid, nd);
+    } else await deleteProject(id);
+    setProjVer((v) => v + 1);
+  };
+  const restored = async (cid: string | null) => {
+    if (cid) { const d = await loadProject(cid); if (d) { await setCurrentProject(cid); adopt(cid, d); } }
+    setProjVer((v) => v + 1);
+  };
+  const wipe = async () => { dirty.current = false; docRef.current = null; await wipeAll(); location.reload(); };
   useEffect(() => {
     if (!doc) return;
     if (first.current) { first.current = false; return; }
@@ -303,7 +358,7 @@ export default function App() {
       <TopBar straighten={straighten} setStraighten={setStraighten}
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
         canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
-        panel={panel} setPanel={setPanel} full={full} toggleFull={toggleFull} recording={recorder.state.status === 'recording' || recorder.state.status === 'paused'}
+        errorText={errorText} panel={panel} setPanel={setPanel} full={full} toggleFull={toggleFull} recording={recorder.state.status === 'recording' || recorder.state.status === 'paused'}
       />
       <div className="flex min-h-0 flex-1">
         <Toolbar
@@ -317,8 +372,10 @@ export default function App() {
           <OptionsBar tool={tool} cfg={cfgs[tool]} straighten={straighten} setStraighten={setStraighten} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
           {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
           {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={(i) => setDoc({ ...doc, current: i })} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
+          {panel === 'settings' && projectId && <SettingsPanel currentId={projectId} version={projVer} onClose={() => setPanel(null)} onSwitch={switchProject} onNew={newProject} onRename={renameProj} onDelete={deleteProj} onRestored={restored} onWipe={wipe} />}
           {panel === 'rec' && <RecordingPanel state={recorder.state} rec={recorder.rec} version={recVersion} focusId={recFocus} onClose={() => setPanel(null)} />}
           <RecorderBar state={recorder.state} rec={recorder.rec} />
+          <PwaBanner />
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
               objs={selObjs} canPaste={clip.current.length > 0}
