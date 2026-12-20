@@ -1,4 +1,5 @@
-import type Konva from 'konva';
+import Konva from 'konva';
+import { isBoardDirty, markBoardDirty } from './dirty';
 import { AUDIO_KBPS, type RecSettings } from './settings';
 
 export type RecStatus = 'idle' | 'countdown' | 'recording' | 'paused' | 'saving';
@@ -45,7 +46,7 @@ export class TeachingRecorder {
   private mic?: MediaStream; private actx?: AudioContext; private gain?: GainNode; private analyser?: AnalyserNode;
   private rec?: MediaRecorder; private chunks: Blob[] = [];
   private mime = ''; private W = 1280; private H = 720;
-  private frameT?: number; private tickT?: number; private cdT?: number;
+  private frameT?: number; private tickT?: number; private lastDraw = 0; private prevPR = 0; private cdT?: number;
   private t0 = 0; private acc = 0; private silentSince = 0; private cancelled = false;
   private onVis = () => this.refreshWarnings();
 
@@ -101,8 +102,9 @@ export class TeachingRecorder {
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.W; this.canvas.height = this.H;
     this.ctx2d = this.canvas.getContext('2d', { alpha: false })!;
+    if (this.cfg.mode === 'board') this.setPixelRatio(1); // خروجی ۷۲۰p است؛ پیکسل اضافهٔ نمایشگرهای تیز فقط کپی فریم را کند می‌کند
     this.drawFrame();
-    this.frameT = window.setInterval(() => this.drawFrame(), 1000 / this.cfg.fps);
+    this.frameLoop();
     const out = this.canvas.captureStream(this.cfg.fps);
 
     let hasMic = false;
@@ -123,6 +125,23 @@ export class TeachingRecorder {
     this.tickT = window.setInterval(() => this.tick(), 250);
     this.set({ status: 'recording', count: 0, micOn: hasMic, hasMic, mime: this.mime });
   }
+
+  /** نسبت پیکسل بوم‌های تخته؛ ۱ هنگام ضبط، و بازگرداندن مقدار اصلی پس از آن */
+  private setPixelRatio(r: number) {
+    if (r === 1) this.prevPR = Konva.pixelRatio;
+    Konva.pixelRatio = r === 1 ? 1 : this.prevPR;
+    const stage = this.o.getStage();
+    stage?.getLayers().forEach((l) => { l.getCanvas().setPixelRatio(Konva.pixelRatio); l.batchDraw(); });
+    markBoardDirty();
+  }
+
+  /** حلقهٔ فریم با زمان‌بندی خودتنظیم: اگر ترد مشغول بود فریم عقب‌افتاده انباشته نمی‌شود، و اگر تخته تغییری نکرده کپی انجام نمی‌شود */
+  private frameLoop = () => {
+    const t = performance.now(), gap = 1000 / this.cfg.fps;
+    const board = this.cfg.mode === 'board';
+    if (!document.hidden && (!board || isBoardDirty() || t - this.lastDraw > 500)) { this.drawFrame(); this.lastDraw = t; }
+    this.frameT = window.setTimeout(this.frameLoop, Math.max(4, gap - (performance.now() - t)));
+  };
 
   private drawFrame() {
     const c = this.ctx2d!, W = this.W, H = this.H;
@@ -189,7 +208,8 @@ export class TeachingRecorder {
   cancel() { this.cancelled = true; this.teardown(); this.set({ ...INITIAL_STATE }); }
 
   private teardown() {
-    window.clearInterval(this.frameT); window.clearInterval(this.tickT); window.clearTimeout(this.cdT);
+    window.clearTimeout(this.frameT); window.clearInterval(this.tickT); window.clearTimeout(this.cdT);
+    if (this.prevPR) { this.setPixelRatio(0); this.prevPR = 0; }
     document.removeEventListener('visibilitychange', this.onVis);
     this.display?.getTracks().forEach((t) => t.stop());
     this.mic?.getTracks().forEach((t) => t.stop());
