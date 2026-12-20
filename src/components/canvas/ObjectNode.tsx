@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Group, Line, Arrow, Rect, Circle, Ellipse, Path, Text, Wedge, Shape, Image as KImage } from 'react-konva';
 import type Konva from 'konva';
 import type { ImageObj, Obj, ShapeObj, TableObj, TextObj } from '../../types';
@@ -132,14 +132,13 @@ interface Props {
   o: Obj;
   draggable: boolean;
   hidden?: boolean;
-  onDragStart?: (o: Obj) => void;
-  onDragMove?: (o: Obj, e: Konva.KonvaEventObject<DragEvent>) => void;
+  onDragStart?: () => void;
+  onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
   onDragEnd?: () => void;
-  onDbl?: (o: Obj) => void;
+  onDbl?: () => void;
 }
 
-/** حافظه‌دار: شیء تغییرنکرده هنگام رسم یا ضبط دوباره رندر و دوباره کشیده نمی‌شود */
-function ObjectNodeImpl({ o, draggable, hidden, onDragStart, onDragMove, onDragEnd, onDbl }: Props) {
+export default function ObjectNode({ o, draggable, hidden, onDragStart, onDragMove, onDragEnd, onDbl }: Props) {
   let body: React.ReactNode = null;
   switch (o.type) {
     case 'stroke':
@@ -159,12 +158,10 @@ function ObjectNodeImpl({ o, draggable, hidden, onDragStart, onDragMove, onDragE
     <Group
       id={o.id} name="obj" x={o.x} y={o.y} rotation={o.rotation} scaleX={o.scaleX} scaleY={o.scaleY}
       draggable={draggable} visible={!hidden}
-      onDragStart={onDragStart && (() => onDragStart(o))} onDragMove={onDragMove && ((e: Konva.KonvaEventObject<DragEvent>) => onDragMove(o, e))} onDragEnd={onDragEnd}
-      onDblClick={onDbl && (() => onDbl(o))} onDblTap={onDbl && (() => onDbl(o))}
+      onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd}
+      onDblClick={onDbl} onDblTap={onDbl}
     >
       {body}
     </Group>
   );
 }
-
-export default memo(ObjectNodeImpl);

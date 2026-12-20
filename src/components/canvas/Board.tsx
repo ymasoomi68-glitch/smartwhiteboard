@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import Konva from 'konva';
 import { Stage, Layer, Transformer, Rect } from 'react-konva';
 import Background from './Background';
@@ -10,7 +10,6 @@ import { baseObj, hitStroke, toLocal } from '../../utils';
 import { hitShape } from '../../utils/hit';
 import { cursorFor } from '../../utils/cursors';
 import { refine } from '../../features/drawing/refine';
-import { markBoardDirty } from '../../features/screen-recorder/dirty';
 
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; straighten: boolean; view: View;
@@ -292,17 +291,6 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     );
   };
 
-  // کنترل‌کننده‌های پایدار: ObjectNode حافظه‌دار است و با هر حرکت قلم دوباره رندر نمی‌شود
-  const hs = useRef({ dstart, dmove, dend, dbl });
-  hs.current = { dstart, dmove, dend, dbl };
-  const H = useMemo(() => ({
-    dstart: (o: Obj) => hs.current.dstart(o),
-    dmove: (o: Obj, e: Konva.KonvaEventObject<DragEvent>) => hs.current.dmove(o, e),
-    dend: () => hs.current.dend(),
-    dbl: (o: Obj) => hs.current.dbl(o),
-  }), []);
-  useEffect(() => { markBoardDirty(); }); // برای ضبط: تخته تغییر کرده است
-
   const shown = live ?? objects;
   return (
     <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool) }}>
@@ -323,12 +311,11 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
             <ObjectNode
               key={o.id} o={o} draggable={tool === 'select' && !o.locked}
               hidden={editing?.kind === 'text' && editing.obj.id === o.id}
-              onDragStart={H.dstart} onDragMove={H.dmove} onDragEnd={H.dend} onDbl={H.dbl}
+              onDragStart={() => dstart(o)} onDragMove={(e) => dmove(o, e)} onDragEnd={dend} onDbl={() => dbl(o)}
             />
           ))}
+          {cur && <ObjectNode o={cur} draggable={false} />}
         </Layer>
-        {/* خط یا شکلِ در حال رسم در لایهٔ جدا: با هر حرکت قلم فقط همین لایهٔ کوچک دوباره کشیده می‌شود */}
-        <Layer listening={false}>{cur && <ObjectNode o={cur} draggable={false} />}</Layer>
         <Layer>
           {tool === 'select' && (
             <Transformer
