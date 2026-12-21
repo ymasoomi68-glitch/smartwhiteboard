@@ -63,4 +63,5 @@ export const MISC_TOOLS: MathTool[] = [
   { id: 'units', group: 'سایر ابزارها', title: 'تبدیل واحدهای اندازه‌گیری', fields: [{ key: 'conv', label: 'تبدیل', type: 'select', def: '1', options: CONV_ALL.map(([a, b], i) => ({ v: String(i), l: `${a} ← ${b}` })) }, nf('value', 'مقدار', 2, -1e6, 1e6)], gen: units },
   { id: 'fraccalc', group: 'سایر ابزارها', title: 'ماشین حساب کسرها', fields: [nf('a', 'صورت اول', 1, -99, 99), nf('b', 'مخرج اول', 2, 1, 99), { key: 'op', label: 'عمل', type: 'select', def: '+', options: [{ v: '+', l: 'جمع' }, { v: '-', l: 'تفریق' }, { v: '*', l: 'ضرب' }, { v: '/', l: 'تقسیم' }] }, nf('c', 'صورت دوم', 1, -99, 99), nf('d', 'مخرج دوم', 3, 1, 99)], gen: fracCalc },
   { id: 'calc', group: 'سایر ابزارها', title: 'ماشین حساب', fields: [], custom: 'calc' },
+  { id: 'symbols', group: 'سایر ابزارها', title: 'نمادهای ریاضی و نوشتن عبارت', fields: [], custom: 'symbols' },
 ];

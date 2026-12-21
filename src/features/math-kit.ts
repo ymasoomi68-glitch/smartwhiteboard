@@ -7,7 +7,7 @@ export interface Field {
   min?: number; max?: number; options?: { v: string; l: string }[]; def: string | number | boolean;
 }
 export interface Gen { objs: Obj[]; w: number; h: number }
-export interface MathTool { id: string; group: string; title: string; hint?: string; fields: Field[]; gen?: (p: Params) => Gen; custom?: 'calc' }
+export interface MathTool { id: string; group: string; title: string; hint?: string; fields: Field[]; gen?: (p: Params) => Gen; custom?: 'calc' | 'symbols' }
 
 export const INK = '#1f2937';
 export const PAL = ['#2563eb', '#dc2626', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#ec4899', '#65a30d'];

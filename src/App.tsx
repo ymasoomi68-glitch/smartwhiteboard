@@ -27,7 +27,7 @@ import { safeName } from './utils';
 
 const HIST_MAX = 100;
 type Hist = { past: Obj[][]; future: Obj[][] };
-const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5 };
+const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5, eraseWhole: false };
 const STRAIGHTEN_KEY = 'smartwb.straighten';
 const DEFAULT_CFG: Record<Tool, ToolCfg> = {
   select: { color: '#111827', width: 1, opacity: 1, ...TXT },
@@ -404,6 +404,7 @@ export default function App() {
           delete hist.current[page.id];
           setDoc({ ...doc, pages: doc.pages.filter((_, i) => i !== doc.current), current: Math.max(0, doc.current - 1) });
         }}
+        move={(d) => { const i = doc.current, j = i + d; if (j < 0 || j >= doc.pages.length) return; const pages = [...doc.pages]; [pages[i], pages[j]] = [pages[j], pages[i]]; setDoc({ ...doc, pages, current: j }); }}
         rename={() => { const n = prompt('نام صفحه:', page.name)?.trim(); if (n) updatePage((p) => ({ ...p, name: n })); }}
         setBg={(bg: Bg) => updatePage((p) => ({ ...p, bg }))}
         zoom={view.scale} zoomBy={zoomBy} resetZoom={() => setView(page.pdf ? fitFor(page) : { x: 0, y: 0, scale: 1 })}

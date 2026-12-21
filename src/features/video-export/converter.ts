@@ -55,7 +55,8 @@ export class ShadConverter {
 
 /** بررسی سلامت MP4: سرآیند ftyp و قابل‌پخش‌بودن با طول مورد انتظار؛ فایل ناسالم هرگز ذخیره نمی‌شود */
 export async function validateMp4(blob: Blob, expectSec: number): Promise<{ ok: boolean; duration: number; w: number; h: number; note?: string }> {
-  const head = await new Promise<Uint8Array>((res, rej) => { const r = new FileReader(); r.onload = () => res(new Uint8Array(r.result as ArrayBuffer)); r.onerror = () => rej(r.error); r.readAsArrayBuffer(blob.slice(0, 12)); });
+  const part = blob.slice(0, 12);
+  const head = new Uint8Array(typeof part.arrayBuffer === 'function' ? await part.arrayBuffer() : await new Promise<ArrayBuffer>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as ArrayBuffer); r.onerror = () => rej(r.error); r.readAsArrayBuffer(part); }));
   if (String.fromCharCode(...head.slice(4, 8)) !== 'ftyp') return { ok: false, duration: 0, w: 0, h: 0, note: 'ساختار فایل MP4 معتبر نیست.' };
   const v = document.createElement('video');
   if (!v.canPlayType('video/mp4; codecs="avc1.4D401E, mp4a.40.2"')) return { ok: true, duration: expectSec, w: 0, h: 0, note: 'مرورگر امکان پخش آزمایشی نداشت؛ فقط ساختار فایل بررسی شد.' };

@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronLeft, Plus, Copy, Trash2, Pencil, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronRight, ChevronLeft, ChevronsRight, ChevronsLeft, Plus, Copy, Trash2, Pencil, ZoomIn, ZoomOut } from 'lucide-react';
 import { BG_LABELS, type Bg, type Page } from '../../types';
 import { fa } from '../../utils';
 
@@ -10,6 +10,7 @@ interface Props {
   dup: () => void;
   del: () => void;
   rename: () => void;
+  move: (d: -1 | 1) => void;
   setBg: (b: Bg) => void;
   zoom: number;
   zoomBy: (f: number) => void;
@@ -28,7 +29,7 @@ const B = ({ label, onClick, disabled, children }: { label: string; onClick: () 
 export default function PageBar(p: Props) {
   const page = p.pages[p.current];
   return (
-    <footer className="flex h-12 shrink-0 flex-wrap items-center gap-1 bg-slate9 px-3 text-sm text-white">
+    <footer className="flex min-h-12 w-full max-w-full shrink-0 flex-wrap items-center gap-1 bg-slate9 px-3 text-sm text-white">
       <B label="صفحهٔ قبل" onClick={() => p.go(p.current - 1)} disabled={p.current === 0}><ChevronRight size={20} /></B>
       <span className="min-w-28 text-center" title={page.name}>
         {page.name} <span className="text-white/60">({fa(p.current + 1)} از {fa(p.pages.length)})</span>
@@ -37,6 +38,8 @@ export default function PageBar(p: Props) {
       <B label="افزودن صفحه" onClick={p.add}><Plus size={20} /></B>
       <B label="تکثیر صفحه" onClick={p.dup}><Copy size={18} /></B>
       <B label="تغییر نام صفحه" onClick={p.rename}><Pencil size={18} /></B>
+      <B label="انتقال صفحه به قبل" onClick={() => p.move(-1)} disabled={p.current === 0}><ChevronsRight size={18} /></B>
+      <B label="انتقال صفحه به بعد" onClick={() => p.move(1)} disabled={p.current === p.pages.length - 1}><ChevronsLeft size={18} /></B>
       <B label="حذف صفحه" onClick={p.del} disabled={p.pages.length === 1}><Trash2 size={18} /></B>
       <select
         aria-label="پس‌زمینه" value={page.bg} onChange={(e) => p.setBg(e.target.value as Bg)} disabled={!!page.pdf}

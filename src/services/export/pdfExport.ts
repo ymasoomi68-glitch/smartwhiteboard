@@ -1,4 +1,7 @@
-import { PDFDocument, type PDFPage } from 'pdf-lib';
+import type { PDFDocument, PDFPage } from 'pdf-lib';
+
+/** pdf-lib فقط هنگام ساخت خروجی PDF بارگذاری می‌شود */
+const lib = () => import('pdf-lib');
 import type { Page } from '../../types';
 import { getPdfBytes, renderPageTask } from '../pdf/pdfStore';
 import { renderOverlay } from './overlay';
@@ -17,6 +20,7 @@ async function overlayPage(out: PDFDocument, pg: PDFPage, p: Page): Promise<bool
 
 export async function exportAnnotatedPdf(bookId: string, pages: Page[], onProgress: (n: number, total: number) => void) {
   const bytes = new Uint8Array(await getPdfBytes(bookId));
+  const { PDFDocument } = await lib();
   const doc = await PDFDocument.load(bytes);
   const mine = pages.filter((p) => p.pdf?.id === bookId);
   const orig = doc.getPages(), last = new Map<number, PDFPage>(); // آخرین صفحهٔ خروجی برای هر شمارهٔ صفحهٔ اصلی
@@ -26,7 +30,7 @@ export async function exportAnnotatedPdf(bookId: string, pages: Page[], onProgre
     let target: PDFPage;
     if (!last.has(n)) target = orig[n - 1]; // اولین صفحه با این شماره: روی صفحهٔ اصلی
     else { // صفحهٔ تکثیرشده: به‌صورت صفحهٔ جدا بعد از قبلی در فایل می‌آید
-      src ??= await PDFDocument.load(bytes);
+      src ??= await (await lib()).PDFDocument.load(bytes);
       const [cp] = await doc.copyPages(src, [n - 1]);
       target = doc.insertPage(doc.getPages().indexOf(last.get(n)!) + 1, cp);
     }
@@ -38,6 +42,7 @@ export async function exportAnnotatedPdf(bookId: string, pages: Page[], onProgre
 }
 
 export async function exportPagePdf(p: Page) {
+  const { PDFDocument } = await lib();
   const src = await PDFDocument.load(new Uint8Array(await getPdfBytes(p.pdf!.id))), out = await PDFDocument.create();
   const [cp] = await out.copyPages(src, [p.pdf!.n - 1]);
   out.addPage(cp);

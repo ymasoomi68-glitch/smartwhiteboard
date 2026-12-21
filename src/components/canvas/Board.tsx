@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import Konva from 'konva';
+import { useMemo } from 'react';
 import { Stage, Layer, Transformer, Rect } from 'react-konva';
 import Background from './Background';
 import ObjectNode from './ObjectNode';
@@ -8,6 +9,7 @@ import PdfLayer from './PdfLayer';
 import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
 import { baseObj, hitStroke, toLocal } from '../../utils';
 import { hitShape } from '../../utils/hit';
+import { cutStroke } from '../../utils/cut';
 import { cursorFor } from '../../utils/cursors';
 import { refine } from '../../features/drawing/refine';
 
@@ -37,6 +39,14 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const pointers = useRef(new Map<number, P2>());
   const pinch = useRef<{ d: number; c: P2; v: View } | null>(null);
   const penSeen = useRef(0);
+  // وضعیت لحظه‌ایِ رسم در ref نگهداری می‌شود تا هنگام رها کردن، هیچ نقطه‌ای به‌خاطر رندر دیرهنگام React گم نشود
+  const curRef = useRef<Obj | null>(null), liveRef = useRef<Obj[] | null>(null);
+  const marqRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const liveLayerRef = useRef<Konva.Layer>(null), lineRef = useRef<Konva.Line | null>(null), ptsRef = useRef<number[]>([]);
+  const cancelLive = () => {
+    lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
+    curRef.current = null; liveRef.current = null; marqRef.current = null; ptsRef.current = [];
+  };
 
   useEffect(() => {
     const el = box.current!;
@@ -63,16 +73,20 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const pos = () => stageRef.current!.getRelativePointerPosition()!;
   const keepRatio = sel.some((id) => { const t = objects.find((o) => o.id === id)?.type; return t === 'image' || t === 'text'; });
 
-  const erase = (list: Obj[], x: number, y: number) => {
+  const erase = (list: Obj[], x: number, y: number): Obj[] => {
     const r = cfg.width / 2 / view.scale;
-    return list.filter((o) => {
-      if (o.locked) return true;
-      if (o.type === 'stroke') { const l = toLocal(o, x, y); return !hitStroke(o, l.x, l.y, r / Math.abs(o.scaleX || 1)); }
-      if (o.type === 'shape') { const l = toLocal(o, x, y); return !hitShape(o, l.x, l.y, r / Math.abs(o.scaleX || 1)); }
+    return list.flatMap((o): Obj[] => {
+      if (o.locked) return [o];
+      if (o.type === 'stroke') {
+        const l = toLocal(o, x, y), rr = r / Math.abs(o.scaleX || 1);
+        if (!hitStroke(o, l.x, l.y, rr)) return [o];
+        return cfg.eraseWhole ? [] : cutStroke(o, l.x, l.y, rr);
+      }
+      if (o.type === 'shape') { const l = toLocal(o, x, y); return hitShape(o, l.x, l.y, r / Math.abs(o.scaleX || 1)) ? [] : [o]; }
       const n = layerRef.current?.findOne('#' + o.id);
-      if (!n) return true;
+      if (!n) return [o];
       const b = n.getClientRect({ relativeTo: stageRef.current! });
-      return !(x >= b.x - r && x <= b.x + b.width + r && y >= b.y - r && y <= b.y + b.height + r);
+      return x >= b.x - r && x <= b.x + b.width + r && y >= b.y - r && y <= b.y + b.height + r ? [] : [o];
     });
   };
 
@@ -89,7 +103,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       if (Date.now() - penSeen.current < 1500) return; // کف دست هنگام نوشتن با قلم
       pointers.current.set(pe.pointerId, rel(pe));
       if (pointers.current.size >= 2) { // دو انگشت: بزرگ‌نمایی و جابه‌جایی، نه رسم
-        drawing.current = false; setCur(null); setLive(null); setMarq(null);
+        drawing.current = false; cancelLive(); setCur(null); setLive(null); setMarq(null);
         startPinch();
         return;
       }
@@ -118,16 +132,37 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       } else {
         if (!add) setSel([]);
         drawing.current = true;
-        setMarq({ x, y, w: 0, h: 0 });
+        marqRef.current = { x, y, w: 0, h: 0 }; setMarq(marqRef.current);
       }
       return;
     }
     drawing.current = true;
-    if (tool === 'eraser') setLive(erase(objects, x, y));
-    else if (tool === 'pen' || tool === 'marker')
-      setCur({ ...baseObj(0, 0), type: 'stroke', kind: tool, color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y] });
-    else if (tool === 'shape')
-      setCur({ ...baseObj(x, y), type: 'shape', shape: cfg.shape, dx: 0, dy: 0, color: cfg.color, width: cfg.width, fill: cfg.fill, sides: cfg.sides });
+    if (tool === 'eraser') { liveRef.current = erase(objects, x, y); setLive(liveRef.current); }
+    else if (tool === 'pen' || tool === 'marker') {
+      curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool, color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y] };
+      ptsRef.current = [x, y];
+      lineRef.current = new Konva.Line({ points: [x, y, x + 0.01, y], stroke: cfg.color, strokeWidth: cfg.width, opacity: cfg.opacity, tension: 0.4, lineCap: 'round', lineJoin: 'round', perfectDrawEnabled: false, listening: false });
+      liveLayerRef.current?.add(lineRef.current); liveLayerRef.current?.batchDraw();
+    } else if (tool === 'shape') {
+      curRef.current = { ...baseObj(x, y), type: 'shape', shape: cfg.shape, dx: 0, dy: 0, color: cfg.color, width: cfg.width, fill: cfg.fill, sides: cfg.sides };
+      setCur(curRef.current);
+    }
+  };
+
+  /** به‌روزرسانی رسم جاری با آخرین موقعیت اشاره‌گر (بدون رندر دوبارهٔ همهٔ اشیا برای قلم) */
+  const track = () => {
+    const p = stageRef.current?.getRelativePointerPosition();
+    if (!p) return;
+    const { x, y } = p;
+    if (tool === 'select') { const m = { x: start.current.x, y: start.current.y, w: x - start.current.x, h: y - start.current.y }; marqRef.current = m; setMarq(m); }
+    else if (tool === 'eraser') { liveRef.current = erase(liveRef.current ?? objects, x, y); setLive(liveRef.current); }
+    else if (tool === 'pen' || tool === 'marker') {
+      const pts = ptsRef.current;
+      if (pts.length && (pts[pts.length - 2] !== x || pts[pts.length - 1] !== y)) { pts.push(x, y); lineRef.current?.points(pts.slice()); liveLayerRef.current?.batchDraw(); }
+    } else if (tool === 'shape' && curRef.current?.type === 'shape') {
+      const c = { ...curRef.current, dx: x - curRef.current.x, dy: y - curRef.current.y };
+      curRef.current = c; setCur(c);
+    }
   };
 
   const move = (e: Konva.KonvaEventObject<PointerEvent>) => {
@@ -144,14 +179,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       }
     }
     if (!drawing.current) return;
-    const { x, y } = pos();
-    if (tool === 'select') setMarq({ x: start.current.x, y: start.current.y, w: x - start.current.x, h: y - start.current.y });
-    else if (tool === 'eraser') setLive((l) => erase(l ?? objects, x, y));
-    else setCur((c) => {
-      if (c?.type === 'stroke') return { ...c, points: [...c.points, x, y] };
-      if (c?.type === 'shape') return { ...c, dx: x - c.x, dy: y - c.y };
-      return c;
-    });
+    track();
   };
 
   const up = (e?: Konva.KonvaEventObject<PointerEvent>) => {
@@ -161,7 +189,9 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     }
     if (!drawing.current) return;
     drawing.current = false;
+    if (tool !== 'text') track(); // آخرین موقعیت اشاره‌گر هم ثبت شود
     if (tool === 'select') {
+      const marq = marqRef.current;
       if (marq && (Math.abs(marq.w) > 3 || Math.abs(marq.h) > 3)) {
         const r = { x: Math.min(marq.x, marq.x + marq.w), y: Math.min(marq.y, marq.y + marq.h), width: Math.abs(marq.w), height: Math.abs(marq.h) };
         const hit = new Set<string>();
@@ -172,24 +202,27 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         objects.forEach((o) => { if (o.groupId && groups.has(o.groupId)) hit.add(o.id); });
         setSel([...new Set([...sel, ...hit])]);
       }
-      setMarq(null);
+      marqRef.current = null; setMarq(null);
     } else if (tool === 'eraser') {
-      if (live && live.length !== objects.length) onCommit(live);
-      setLive(null);
+      const lv = liveRef.current;
+      if (lv && (lv.length !== objects.length || lv.some((o, i) => o !== objects[i]))) onCommit(lv);
+      liveRef.current = null; setLive(null);
     } else if (tool === 'text') {
       const { x, y } = start.current;
       setEditing({ kind: 'text', isNew: true, obj: { ...baseObj(x, y), type: 'text', text: '', fontSize: cfg.fontSize, family: cfg.family, bold: cfg.bold, italic: cfg.italic, color: cfg.color } });
-    } else if (cur) {
-      if (cur.type === 'stroke') {
-        const r = cur.points.length > 2 ? refine(cur.points, cur.kind === 'pen' && straighten) : null;
-        if (r && r.type !== 'stroke')
-          onCommit([...objects, { ...baseObj(r.x, r.y), type: 'shape', shape: r.type === 'line' ? 'line' : 'ellipse', dx: r.dx, dy: r.dy, color: cur.color, width: cur.width, fill: false, sides: 5 }]);
-        else {
-          const p = r ? r.points : [...cur.points, cur.points[0] + 0.01, cur.points[1]];
-          onCommit([...objects, { ...cur, points: p }]);
-        }
-      } else if (cur.type === 'shape' && Math.hypot(cur.dx, cur.dy) > 4) onCommit([...objects, cur]);
-      setCur(null);
+    } else if (tool === 'pen' || tool === 'marker') {
+      const c = curRef.current, pts = ptsRef.current;
+      lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
+      curRef.current = null; ptsRef.current = [];
+      if (c?.type !== 'stroke' || pts.length < 2) return;
+      const r = pts.length > 2 ? refine(pts, c.kind === 'pen' && straighten) : null;
+      if (r && r.type !== 'stroke')
+        onCommit([...objects, { ...baseObj(r.x, r.y), type: 'shape', shape: r.type === 'line' ? 'line' : 'ellipse', dx: r.dx, dy: r.dy, color: c.color, width: c.width, fill: false, sides: 5 }]);
+      else onCommit([...objects, { ...c, points: r ? r.points : [pts[0], pts[1], pts[0] + 0.01, pts[1]] }]);
+    } else if (tool === 'shape') {
+      const c = curRef.current;
+      if (c?.type === 'shape' && Math.hypot(c.dx, c.dy) > 4) onCommit([...objects, c]);
+      curRef.current = null; setCur(null);
     }
   };
 
@@ -291,6 +324,13 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     );
   };
 
+  // کنترل‌کننده‌های پایدار تا ObjectNode با هر رندر Board دوباره رسم نشود
+  const hRef = useRef({ dstart, dmove, dend, dbl });
+  hRef.current = { dstart, dmove, dend, dbl };
+  const H = useMemo(() => ({
+    dragStart: (o: Obj) => hRef.current.dstart(o), dragMove: (o: Obj, e: Konva.KonvaEventObject<DragEvent>) => hRef.current.dmove(o, e),
+    dragEnd: () => hRef.current.dend(), dbl: (o: Obj) => hRef.current.dbl(o),
+  }), []);
   const shown = live ?? objects;
   return (
     <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool) }}>
@@ -308,15 +348,12 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         {pdf && <Layer listening={false}><PdfLayer pdf={pdf} scale={view.scale} /></Layer>}
         <Layer ref={layerRef} listening={tool === 'select' || tool === 'text'}>
           {shown.map((o) => (
-            <ObjectNode
-              key={o.id} o={o} draggable={tool === 'select' && !o.locked}
-              hidden={editing?.kind === 'text' && editing.obj.id === o.id}
-              onDragStart={() => dstart(o)} onDragMove={(e) => dmove(o, e)} onDragEnd={dend} onDbl={() => dbl(o)}
-            />
+            <ObjectNode key={o.id} o={o} draggable={tool === 'select' && !o.locked} hidden={editing?.kind === 'text' && editing.obj.id === o.id} h={H} />
           ))}
           {cur && <ObjectNode o={cur} draggable={false} />}
         </Layer>
-        <Layer>
+        <Layer ref={liveLayerRef} listening={false} />
+        <Layer name="ui">
           {tool === 'select' && (
             <Transformer
               ref={trRef} keepRatio={keepRatio} rotateEnabled anchorSize={12} borderStroke="#0f9d8a" anchorStroke="#0f9d8a"

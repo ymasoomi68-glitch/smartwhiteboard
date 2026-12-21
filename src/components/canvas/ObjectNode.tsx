@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Group, Line, Arrow, Rect, Circle, Ellipse, Path, Text, Wedge, Shape, Image as KImage } from 'react-konva';
 import type Konva from 'konva';
 import type { ImageObj, Obj, ShapeObj, TableObj, TextObj } from '../../types';
@@ -128,17 +128,15 @@ const TableView = ({ o }: { o: TableObj }) => (
   </>
 );
 
-interface Props {
-  o: Obj;
-  draggable: boolean;
-  hidden?: boolean;
-  onDragStart?: () => void;
-  onDragMove?: (e: Konva.KonvaEventObject<DragEvent>) => void;
-  onDragEnd?: () => void;
-  onDbl?: () => void;
+export interface NodeHandlers {
+  dragStart: (o: Obj) => void;
+  dragMove: (o: Obj, e: Konva.KonvaEventObject<DragEvent>) => void;
+  dragEnd: () => void;
+  dbl: (o: Obj) => void;
 }
+interface Props { o: Obj; draggable: boolean; hidden?: boolean; h?: NodeHandlers }
 
-export default function ObjectNode({ o, draggable, hidden, onDragStart, onDragMove, onDragEnd, onDbl }: Props) {
+function ObjectNodeBase({ o, draggable, hidden, h }: Props) {
   let body: React.ReactNode = null;
   switch (o.type) {
     case 'stroke':
@@ -158,10 +156,13 @@ export default function ObjectNode({ o, draggable, hidden, onDragStart, onDragMo
     <Group
       id={o.id} name="obj" x={o.x} y={o.y} rotation={o.rotation} scaleX={o.scaleX} scaleY={o.scaleY}
       draggable={draggable} visible={!hidden}
-      onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd}
-      onDblClick={onDbl} onDblTap={onDbl}
+      onDragStart={h ? () => h.dragStart(o) : undefined} onDragMove={h ? (e) => h.dragMove(o, e) : undefined} onDragEnd={h ? () => h.dragEnd() : undefined}
+      onDblClick={h ? () => h.dbl(o) : undefined} onDblTap={h ? () => h.dbl(o) : undefined}
     >
       {body}
     </Group>
   );
 }
+
+/** فقط وقتی خودِ شیء، قابلیت جابه‌جایی یا نمایش آن عوض شود دوباره رسم می‌شود */
+export default memo(ObjectNodeBase, (a, b) => a.o === b.o && a.draggable === b.draggable && a.hidden === b.hidden && a.h === b.h);

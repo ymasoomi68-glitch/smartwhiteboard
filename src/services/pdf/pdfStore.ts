@@ -1,16 +1,19 @@
-import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { kvDelete, kvGet, kvSet } from '../storage/db';
 import { uid } from '../../utils';
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+/** PDF.js فقط وقتی لازم شود (باز کردن PDF) بارگذاری می‌شود تا بارگذاری اولیهٔ برنامه سبک بماند */
+let libP: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
+const lib = () => (libP ??= Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(([m, w]) => {
+  if (!m.GlobalWorkerOptions.workerSrc) m.GlobalWorkerOptions.workerSrc = w.default;
+  return m;
+}));
 export const WORLD_W = 960; // عرض صفحهٔ PDF در مختصات تخته
 
 const MAX_BYTES = 250 * 1024 * 1024;
 const fontUrl = () => new URL(`${import.meta.env.BASE_URL}pdfjs/standard_fonts/`, document.baseURI).href;
-const open = (data: ArrayBuffer) =>
-  pdfjs.getDocument({ data: new Uint8Array(data.slice(0)), isEvalSupported: false, enableXfa: false, standardFontDataUrl: fontUrl() }).promise;
+const open = async (data: ArrayBuffer) =>
+  (await lib()).getDocument({ data: new Uint8Array(data.slice(0)), isEvalSupported: false, enableXfa: false, standardFontDataUrl: fontUrl() }).promise;
 
 const cache = new Map<string, Promise<PDFDocumentProxy>>();
 

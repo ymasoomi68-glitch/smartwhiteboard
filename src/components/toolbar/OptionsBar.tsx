@@ -54,6 +54,7 @@ export default function OptionsBar({ tool, cfg, setCfg, straighten, setStraighte
       {(tool === 'pen' || tool === 'marker' || tool === 'shape') && (
         <Range label="ضخامت" min={1} max={tool === 'marker' ? 50 : 24} value={cfg.width} onChange={(v) => setCfg({ width: v })} />
       )}
+      {tool === 'eraser' && <Chip on={cfg.eraseWhole} onClick={() => setCfg({ eraseWhole: !cfg.eraseWhole })}>{cfg.eraseWhole ? 'پاک‌کردن کل شیء' : 'پاک‌کردن بخشی از نوشته'}</Chip>}
       {tool === 'eraser' && <Range label="اندازه پاک‌کن" min={8} max={80} value={cfg.width} onChange={(v) => setCfg({ width: v })} />}
       {tool === 'marker' && <Range label="شفافیت" min={10} max={100} value={Math.round(cfg.opacity * 100)} onChange={(v) => setCfg({ opacity: v / 100 })} show={`${v100(cfg.opacity)}٪`} />}
       {tool === 'pen' && <Chip on={straighten} onClick={() => setStraighten(!straighten)}>اصلاح خودکار خط: {straighten ? 'روشن' : 'خاموش'}</Chip>}

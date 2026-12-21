@@ -32,7 +32,8 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: (id) => (id.includes('node_modules/konva') || id.includes('react-konva') ? 'konva' : id.includes('node_modules/pdf-lib') ? 'pdf-lib' : id.includes('pdfjs-dist') && !id.includes('worker') ? 'pdfjs' : undefined),
+        // فقط Konva جدا می‌شود؛ PDF.js و pdf-lib با import پویا خودشان بسته‌های جدا می‌گیرند و فقط در صورت نیاز بارگذاری می‌شوند
+        manualChunks: (id) => (id.includes('node_modules/konva') || id.includes('react-konva') ? 'konva' : undefined),
       },
     },
   },

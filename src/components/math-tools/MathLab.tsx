@@ -3,6 +3,7 @@ import { Stage, Layer, Rect } from 'react-konva';
 import { X } from 'lucide-react';
 import ObjectNode from '../canvas/ObjectNode';
 import Calculator from './Calculator';
+import Symbols from './Symbols';
 import { MATH_TOOLS } from '../../features/registry';
 import type { Gen, MathTool, Params } from '../../features/math-kit';
 
@@ -27,6 +28,7 @@ function Form({ tool, onInsert }: { tool: MathTool; onInsert: (g: Gen) => void }
     try { return { gen: tool.gen!(v), err: '' }; } catch (e) { return { gen: null, err: (e as Error).message || 'مقادیر نامعتبر است' }; }
   }, [tool, v]);
   if (tool.custom === 'calc') return <Calculator onInsert={onInsert} />;
+  if (tool.custom === 'symbols') return <Symbols onInsert={onInsert} />;
   const set = (k: string, val: string | number | boolean) => setV((s) => ({ ...s, [k]: val }));
   return (
     <div className="flex flex-col gap-2">
