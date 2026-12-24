@@ -30,7 +30,6 @@ const Btn = ({ label, onClick, disabled, children }: { label: string; onClick: (
 );
 
 export default function TopBar(p: Props) {
-  const msg = p.status === 'saved' ? 'ذخیره شد' : p.status === 'saving' ? 'در حال ذخیره…' : p.errorText || 'خطا در ذخیره‌سازی';
   return (
     <header className="flex h-12 w-full max-w-full shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap bg-slate9 px-3 text-white lg:gap-3">
       <h1 className="hidden shrink-0 text-base font-bold lg:block">تخته مجازی هوشمند</h1>
@@ -38,7 +37,7 @@ export default function TopBar(p: Props) {
         value={p.name} onChange={(e) => p.setName(e.target.value)} aria-label="نام تخته"
         className="w-28 shrink-0 rounded-md bg-white/10 md:w-48 px-2 py-1 text-sm outline-none focus:bg-white/20"
       />
-      <span className={`shrink-0 text-xs ${p.status === 'error' ? 'text-red-300' : 'hidden text-white/70 md:inline'}`} role="status">{msg}</span>
+      {p.status === 'error' && <span className="shrink-0 text-xs text-red-300" role="alert">{p.errorText || 'خطا در ذخیره‌سازی'}</span>}
       {([['math', 'آزمایشگاه ریاضی', FlaskConical], ['pdf', 'کتاب PDF', BookOpen], ['rec', 'ضبط تدریس', Video]] as const).map(([id, label, Icon]) => (
         <button key={id} onClick={() => p.setPanel(p.panel === id ? null : id)} aria-pressed={p.panel === id}
           title={label} aria-label={label}

@@ -1,10 +1,14 @@
 import { ChevronRight, ChevronLeft, ChevronsRight, ChevronsLeft, Plus, Copy, Trash2, Pencil, ZoomIn, ZoomOut } from 'lucide-react';
-import { BG_LABELS, type Bg, type Page } from '../../types';
+import { useState } from 'react';
+import { BG_LABELS, type Bg, type Book, type Page } from '../../types';
 import { fa } from '../../utils';
+import { fileIndexes } from '../../utils/book';
+import { toEnDigits, toFaDigits } from '../../utils/text';
 
 interface Props {
   pages: Page[];
   current: number;
+  books: Book[];
   go: (i: number) => void;
   add: () => void;
   dup: () => void;
@@ -28,18 +32,39 @@ const B = ({ label, onClick, disabled, children }: { label: string; onClick: () 
 
 export default function PageBar(p: Props) {
   const page = p.pages[p.current];
+  // شماره‌ها فقط مربوط به همان فایل (کتاب جاری، یا صفحه‌های معمولی)
+  const file = fileIndexes(p.pages, p.current), k = file.indexOf(p.current);
+  const [jump, setJump] = useState('');
+  const goNumber = () => {
+    const n = +toEnDigits(jump);
+    if (n >= 1) p.go(file[Math.min(file.length, n) - 1]);
+    setJump('');
+  };
+  const blank = p.pages.findIndex((q) => !q.pdf);
   return (
     <footer className="flex min-h-12 w-full max-w-full shrink-0 flex-wrap items-center gap-1 bg-slate9 px-3 text-sm text-white">
-      <B label="صفحهٔ قبل" onClick={() => p.go(p.current - 1)} disabled={p.current === 0}><ChevronRight size={20} /></B>
+      {p.books.length > 0 && (
+        <select aria-label="فایل" value={page.pdf?.id ?? ''} className="me-2 max-w-44 rounded-md bg-white/10 px-2 py-1 text-sm outline-none"
+          onChange={(e) => { const i = p.pages.findIndex((q) => (q.pdf?.id ?? '') === e.target.value); if (i >= 0) p.go(i); }}>
+          {blank >= 0 && <option value="" className="text-black">صفحه‌های تخته</option>}
+          {p.books.map((b) => <option key={b.id} value={b.id} className="text-black">{b.name}</option>)}
+        </select>
+      )}
+      <B label="صفحهٔ قبل" onClick={() => p.go(file[k - 1])} disabled={k === 0}><ChevronRight size={20} /></B>
       <span className="min-w-28 text-center" title={page.name}>
-        {page.name} <span className="text-white/60">({fa(p.current + 1)} از {fa(p.pages.length)})</span>
+        {page.name} <span className="text-white/60">({fa(k + 1)} از {fa(file.length)})</span>
       </span>
-      <B label="صفحهٔ بعد" onClick={() => p.go(p.current + 1)} disabled={p.current === p.pages.length - 1}><ChevronLeft size={20} /></B>
+      <B label="صفحهٔ بعد" onClick={() => p.go(file[k + 1])} disabled={k === file.length - 1}><ChevronLeft size={20} /></B>
+      <input aria-label="رفتن به صفحهٔ شماره" title="شمارهٔ صفحه را بنویسید و Enter بزنید" placeholder="برو به…" inputMode="numeric"
+        value={jump} onChange={(e) => setJump(toFaDigits(toEnDigits(e.target.value).replace(/\D/g, '')))}
+        onKeyDown={(e) => { if (e.key === 'Enter') goNumber(); }}
+        className="w-16 rounded-md bg-white/10 px-2 py-1 text-center text-sm outline-none focus:bg-white/20" />
+      <button onClick={goNumber} disabled={!jump} className="rounded-md bg-white/10 px-2 py-1 text-xs hover:bg-white/20 disabled:opacity-30">برو</button>
       <B label="افزودن صفحه" onClick={p.add}><Plus size={20} /></B>
       <B label="تکثیر صفحه" onClick={p.dup}><Copy size={18} /></B>
       <B label="تغییر نام صفحه" onClick={p.rename}><Pencil size={18} /></B>
-      <B label="انتقال صفحه به قبل" onClick={() => p.move(-1)} disabled={p.current === 0}><ChevronsRight size={18} /></B>
-      <B label="انتقال صفحه به بعد" onClick={() => p.move(1)} disabled={p.current === p.pages.length - 1}><ChevronsLeft size={18} /></B>
+      <B label="انتقال صفحه به قبل" onClick={() => p.move(-1)} disabled={k === 0}><ChevronsRight size={18} /></B>
+      <B label="انتقال صفحه به بعد" onClick={() => p.move(1)} disabled={k === file.length - 1}><ChevronsLeft size={18} /></B>
       <B label="حذف صفحه" onClick={p.del} disabled={p.pages.length === 1}><Trash2 size={18} /></B>
       <select
         aria-label="پس‌زمینه" value={page.bg} onChange={(e) => p.setBg(e.target.value as Bg)} disabled={!!page.pdf}

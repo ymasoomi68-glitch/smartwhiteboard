@@ -5,6 +5,7 @@ import { PRESETS, buildArgs, planShad, type Preset, type ShadOptions } from '../
 import { ConvertCancelled, ShadConverter, validateMp4 } from '../../features/video-export/converter';
 import { kvGet, kvSet } from '../../services/storage/db';
 import { fa, safeName, uid } from '../../utils';
+import { askConfirm } from '../dialogs/dialogs';
 import { fmtSize, fmtTime } from '../../utils/format';
 
 interface Props { meta: RecMeta; onClose: () => void; onSaved: (id: string) => void; onDownloadOriginal: () => void }
@@ -103,8 +104,8 @@ export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal 
     } catch (e) { fail(e); }
   };
 
-  const close = () => {
-    if (busy && !confirm('تبدیل در حال انجام است. لغو شود؟')) return;
+  const close = async () => {
+    if (busy && !(await askConfirm('تبدیل در حال انجام است. لغو شود؟'))) return;
     conv.current?.cancel(); onClose();
   };
   useEffect(() => {

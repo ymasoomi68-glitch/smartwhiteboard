@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import Konva from 'konva';
 import { useMemo } from 'react';
-import { Stage, Layer, Transformer, Rect } from 'react-konva';
+import { flushSync } from 'react-dom';
+import { Stage, Layer, Group, Transformer, Rect } from 'react-konva';
 import Background from './Background';
 import ObjectNode from './ObjectNode';
-import TextEditor from './TextEditor';
+import TextEditor, { measureText } from './TextEditor';
+import { slotAt, type Slot } from '../../utils/book';
+import { textDir } from '../../utils/text';
+import { pointer } from '../../features/screen-recorder/pointer';
 import PdfLayer from './PdfLayer';
 import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
 import { baseObj, hitStroke, toLocal } from '../../utils';
@@ -15,7 +19,9 @@ import { refine } from '../../features/drawing/refine';
 
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; straighten: boolean; view: View;
-  setView: (v: View) => void; onCommit: (o: Obj[]) => void;
+  setView: (v: View, rebase?: boolean) => void; onCommit: (o: Obj[]) => void;
+  /** همهٔ صفحه‌های کتاب جاری (برای اسکرول پیوسته) و صفحهٔ جاری */
+  slots?: Slot[]; pageId: string; activate: (index: number) => void;
   sel: string[]; setSel: (s: string[]) => void; stageRef: RefObject<Konva.Stage>; pdf?: PdfRef;
 }
 type Editing = { kind: 'text'; obj: TextObj; isNew?: boolean } | { kind: 'cell'; obj: TableObj; r: number; c: number };
@@ -24,7 +30,7 @@ const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
 const LINE_PX = 33; // تبدیل deltaMode=خط به پیکسل
 type P2 = { x: number; y: number };
 
-export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf }: Props) {
+export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf, slots, pageId, activate }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const layerRef = useRef<Konva.Layer>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -33,12 +39,16 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const [live, setLive] = useState<Obj[] | null>(null);
   const [marq, setMarq] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const drawing = useRef(false);
+  const drawing = useRef(false), switching = useRef(false), pendingUp = useRef(false);
   const start = useRef({ x: 0, y: 0 });
   const dragStart = useRef<{ id: string; x: number; y: number }[]>([]);
   const pointers = useRef(new Map<number, P2>());
   const pinch = useRef<{ d: number; c: P2; v: View } | null>(null);
   const penSeen = useRef(0);
+  const rawRef = useRef<P2 | null>(null), mouseRef = useRef(false);
+  const viewRef = useRef(view); viewRef.current = view;
+  const downRef = useRef<(e: Konva.KonvaEventObject<PointerEvent>) => void>(() => undefined);
+  const mine = slots?.find((s) => s.page.id === pageId);
   // وضعیت لحظه‌ایِ رسم در ref نگهداری می‌شود تا هنگام رها کردن، هیچ نقطه‌ای به‌خاطر رندر دیرهنگام React گم نشود
   const curRef = useRef<Obj | null>(null), liveRef = useRef<Obj[] | null>(null);
   const marqRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -70,7 +80,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     tr.getLayer()?.batchDraw();
   }, [sel, objects, tool]);
 
-  const pos = () => stageRef.current!.getRelativePointerPosition()!;
+  // مختصات از روی view محاسبه می‌شود تا بلافاصله پس از عوض‌شدن صفحه هم درست باشد
+  const toWorld = (p: P2): P2 => { const v = viewRef.current; return { x: (p.x - v.x) / v.scale, y: (p.y - v.y) / v.scale }; };
+  const pos = () => toWorld(stageRef.current!.getPointerPosition()!);
+  const clampY = (y: number) => (pdf ? Math.min(pdf.h, Math.max(0, y)) : y);
   const keepRatio = sel.some((id) => { const t = objects.find((o) => o.id === id)?.type; return t === 'image' || t === 'text'; });
 
   const erase = (list: Obj[], x: number, y: number): Obj[] => {
@@ -98,6 +111,20 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
 
   const down = (e: Konva.KonvaEventObject<PointerEvent>) => {
     const pe = e.evt;
+    mouseRef.current = pe.pointerType === 'mouse';
+    // لمس/قلم/کلیک روی صفحهٔ دیگرِ کتاب: اول همان صفحه جاری می‌شود، بعد همین رویداد ادامه پیدا می‌کند
+    if (mine && slots && tool !== 'hand' && !drawing.current && pointers.current.size === 0 && !(pe.pointerType === 'mouse' && pe.button !== 0) && !e.target.findAncestor('Transformer', true)) {
+      stageRef.current!.setPointersPositions(pe);
+      const at = slotAt(slots, mine.top + pos().y);
+      if (at.page.id !== pageId) {
+        if (editing) (document.activeElement as HTMLElement | null)?.blur();
+        flushSync(() => activate(at.index));
+        setTimeout(() => downRef.current(e), 0);
+        pendingUp.current = false;
+        switching.current = true;
+        return;
+      }
+    }
     if (pe.pointerType === 'pen') penSeen.current = Date.now();
     if (pe.pointerType === 'touch') {
       if (Date.now() - penSeen.current < 1500) return; // کف دست هنگام نوشتن با قلم
@@ -118,7 +145,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     if (e.target.findAncestor('Transformer', true)) return; // کلیک روی دستگیره‌های تغییر اندازه/چرخش
     if (tool === 'text') {
       const tn = e.target.findAncestor('.obj', true), to = tn && objects.find((q) => q.id === tn.id());
-      if (to?.type === 'text' && !to.locked) { setEditing({ kind: 'text', obj: to }); return; }
+      if (to?.type === 'text' && !to.locked) { pe.preventDefault(); setEditing({ kind: 'text', obj: to }); return; }
     }
     if (tool === 'select') {
       const n = e.target.findAncestor('.obj', true);
@@ -140,7 +167,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     if (tool === 'eraser') { liveRef.current = erase(objects, x, y); setLive(liveRef.current); }
     else if (tool === 'pen' || tool === 'marker') {
       curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool, color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y] };
-      ptsRef.current = [x, y];
+      ptsRef.current = [x, y]; rawRef.current = { x, y };
       lineRef.current = new Konva.Line({ points: [x, y, x + 0.01, y], stroke: cfg.color, strokeWidth: cfg.width, opacity: cfg.opacity, tension: 0.4, lineCap: 'round', lineJoin: 'round', perfectDrawEnabled: false, listening: false });
       liveLayerRef.current?.add(lineRef.current); liveLayerRef.current?.batchDraw();
     } else if (tool === 'shape') {
@@ -151,18 +178,34 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
 
   /** به‌روزرسانی رسم جاری با آخرین موقعیت اشاره‌گر (بدون رندر دوبارهٔ همهٔ اشیا برای قلم) */
   const track = () => {
-    const p = stageRef.current?.getRelativePointerPosition();
+    const p = stageRef.current?.getPointerPosition();
     if (!p) return;
-    const { x, y } = p;
+    const { x, y } = toWorld(p);
     if (tool === 'select') { const m = { x: start.current.x, y: start.current.y, w: x - start.current.x, h: y - start.current.y }; marqRef.current = m; setMarq(m); }
     else if (tool === 'eraser') { liveRef.current = erase(liveRef.current ?? objects, x, y); setLive(liveRef.current); }
-    else if (tool === 'pen' || tool === 'marker') {
-      const pts = ptsRef.current;
-      if (pts.length && (pts[pts.length - 2] !== x || pts[pts.length - 1] !== y)) { pts.push(x, y); lineRef.current?.points(pts.slice()); liveLayerRef.current?.batchDraw(); }
-    } else if (tool === 'shape' && curRef.current?.type === 'shape') {
+    else if (tool === 'shape' && curRef.current?.type === 'shape') {
       const c = { ...curRef.current, dx: x - curRef.current.x, dy: y - curRef.current.y };
       curRef.current = c; setCur(c);
     }
+  };
+
+  /** افزودن نقطه به خط: همهٔ نقطه‌های میانیِ مرورگر + حذف لرزش دست (هرچه حرکت تندتر، اثر کمتر) */
+  const addPoint = (x: number, y: number) => {
+    const pts = ptsRef.current;
+    if (!pts.length) return;
+    rawRef.current = { x, y };
+    const lx = pts[pts.length - 2], ly = pts[pts.length - 1], s = viewRef.current.scale;
+    const d = Math.hypot(x - lx, y - ly) * s; // فاصله به پیکسل صفحه
+    if (d < 0.8) return;
+    const k = mouseRef.current ? Math.min(1, 0.3 + d / 18) : Math.min(1, 0.65 + d / 10);
+    pts.push(lx + (x - lx) * k, ly + (y - ly) * k);
+  };
+  const stroke = (pe: PointerEvent) => {
+    const r = box.current!.getBoundingClientRect();
+    const list = pe.getCoalescedEvents?.() ?? [];
+    for (const c of list.length ? list : [pe]) { const w = toWorld({ x: c.clientX - r.left, y: c.clientY - r.top }); addPoint(w.x, clampY(w.y)); }
+    lineRef.current?.points(ptsRef.current); // همان آرایه؛ بدون کپی در هر حرکت
+    liveLayerRef.current?.batchDraw();
   };
 
   const move = (e: Konva.KonvaEventObject<PointerEvent>) => {
@@ -179,10 +222,12 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       }
     }
     if (!drawing.current) return;
-    track();
+    if (tool === 'pen' || tool === 'marker') stroke(pe);
+    else track();
   };
 
   const up = (e?: Konva.KonvaEventObject<PointerEvent>) => {
+    if (switching.current) pendingUp.current = true; // کلیک خیلی کوتاه، پیش از جاری‌شدن صفحه
     if (e?.evt.pointerType === 'touch') {
       pointers.current.delete(e.evt.pointerId);
       if (pointers.current.size < 2) pinch.current = null;
@@ -214,6 +259,9 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       const c = curRef.current, pts = ptsRef.current;
       lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
       curRef.current = null; ptsRef.current = [];
+      // نقطهٔ پایان دقیقاً زیر اشاره‌گر
+      const last = rawRef.current;
+      if (last && pts.length >= 2 && Math.hypot(last.x - pts[pts.length - 2], last.y - pts[pts.length - 1]) > 0.3) pts.push(last.x, last.y);
       if (c?.type !== 'stroke' || pts.length < 2) return;
       const r = pts.length > 2 ? refine(pts, c.kind === 'pen' && straighten) : null;
       if (r && r.type !== 'stroke')
@@ -229,13 +277,18 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   /** صفحهٔ PDF را طوری محدود می‌کند که هرگز کاملاً از دید خارج نشود */
   const clampView = (v: View): View => {
     if (!pdf) return v;
-    const m = 80, w = pdf.w * v.scale, h = pdf.h * v.scale;
-    return { scale: v.scale, x: Math.min(size.w - m, Math.max(m - w, v.x)), y: Math.min(size.h - m, Math.max(m - h, v.y)) };
+    const m = 80, w = pdf.w * v.scale;
+    const top = slots && mine ? -mine.top : 0;
+    const last = slots?.[slots.length - 1];
+    const bottom = last && mine ? last.top + last.h - mine.top : pdf.h;
+    return { scale: v.scale, x: Math.min(size.w - m, Math.max(m - w, v.x)), y: Math.min(size.h - m - top * v.scale, Math.max(m - bottom * v.scale, v.y)) };
   };
   // مثل PDF‌خوان‌ها: چرخ = جابه‌جایی (Shift = افقی)، Ctrl + چرخ (یا pinch ترک‌پد) = بزرگ‌نمایی
   const wheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     const ev = e.evt;
     ev.preventDefault();
+    if (drawing.current) return;
+    if (editing) (document.activeElement as HTMLElement | null)?.blur();
     const k = ev.deltaMode === 1 ? LINE_PX : 1;
     if (ev.ctrlKey || ev.metaKey) {
       const p = stageRef.current!.getPointerPosition()!;
@@ -289,9 +342,17 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     if (!e) return;
     if (e.kind === 'text') {
       const t = e.obj;
-      if (e.isNew) { if (val.trim()) onCommit([...objects, { ...t, text: val }]); }
+      // متن فارسی: لبهٔ راست ثابت می‌ماند (همان‌جایی که کلیک شده)
+      const place = (): TextObj => {
+        const measure = (s: string) => measureText(s, t.fontSize, t.family, t.bold, t.italic);
+        const oldW = e.isNew ? 0 : t.w ?? measure(t.text);
+        if (textDir(val) !== 'rtl') return { ...t, text: val, w: undefined, align: undefined };
+        const w = measure(val), dx = (oldW - w) * t.scaleX, a = (t.rotation * Math.PI) / 180;
+        return { ...t, text: val, w, align: 'right', x: t.x + dx * Math.cos(a), y: t.y + dx * Math.sin(a) };
+      };
+      if (e.isNew) { if (val.trim()) onCommit([...objects, place()]); }
       else if (!val.trim()) onCommit(objects.filter((o) => o.id !== t.id));
-      else if (val !== t.text) onCommit(objects.map((o) => (o.id === t.id ? { ...t, text: val } : o)));
+      else if (val !== t.text) onCommit(objects.map((o) => (o.id === t.id ? place() : o)));
     } else if (val !== e.obj.cells[e.r][e.c]) {
       const cells = e.obj.cells.map((row) => [...row]);
       cells[e.r][e.c] = val;
@@ -306,9 +367,11 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     const s = m ? Math.hypot(m[0], m[1]) : view.scale;
     if (editing.kind === 'text') {
       const o = editing.obj;
+      const left = m ? m[4] : view.x + o.x * view.scale;
+      const right = left + (editing.isNew ? 0 : (o.w ?? measureText(o.text, o.fontSize, o.family, o.bold, o.italic)) * s);
       return (
         <TextEditor
-          key={o.id} left={m ? m[4] : view.x + o.x * view.scale} top={m ? m[5] : view.y + o.y * view.scale}
+          key={o.id} left={left} right={right} top={m ? m[5] : view.y + o.y * view.scale}
           fontSize={o.fontSize * s} family={o.family} bold={o.bold} italic={o.italic} color={o.color}
           value={o.text} onDone={finish}
         />
@@ -325,6 +388,34 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   };
 
   // کنترل‌کننده‌های پایدار تا ObjectNode با هر رندر Board دوباره رسم نشود
+  downRef.current = (e) => {
+    switching.current = false;
+    down(e);
+    if (pendingUp.current) { pendingUp.current = false; up(); }
+  };
+  // پیگیری اشاره‌گر برای مکان‌نمای ضبط
+  useEffect(() => {
+    const el = box.current!;
+    const at = (e: PointerEvent) => { const r = el.getBoundingClientRect(); pointer.x = e.clientX - r.left; pointer.y = e.clientY - r.top; pointer.inside = true; };
+    const dn = (e: PointerEvent) => { at(e); pointer.down = true; };
+    const upd = (e: PointerEvent) => { pointer.down = false; if (e.pointerType === 'touch') pointer.inside = false; };
+    const out = () => { pointer.inside = false; };
+    el.addEventListener('pointermove', at); el.addEventListener('pointerdown', dn); el.addEventListener('pointerleave', out);
+    window.addEventListener('pointerup', upd); window.addEventListener('pointercancel', upd);
+    return () => {
+      el.removeEventListener('pointermove', at); el.removeEventListener('pointerdown', dn); el.removeEventListener('pointerleave', out);
+      window.removeEventListener('pointerup', upd); window.removeEventListener('pointercancel', upd);
+      pointer.down = false; pointer.inside = false;
+    };
+  }, []);
+
+  // صفحه‌های نزدیک به ناحیهٔ دید (یک صفحه‌نمایش بالاتر و پایین‌تر)
+  const visible = slots && mine
+    ? slots.filter((q) => {
+        const y = view.y + (q.top - mine.top) * view.scale;
+        return q.page.id === pageId || (y < size.h * 2 && y + q.h * view.scale > -size.h);
+      })
+    : null;
   const hRef = useRef({ dstart, dmove, dend, dbl });
   hRef.current = { dstart, dmove, dend, dbl };
   const H = useMemo(() => ({
@@ -337,6 +428,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       <Stage
         ref={stageRef} width={size.w} height={size.h} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
         draggable={tool === 'hand'}
+        onDragMove={(e) => e.target === stageRef.current && pdf && setView({ ...view, x: e.target.x(), y: e.target.y() }, false)}
         onDragEnd={(e) => e.target === stageRef.current && setView({ ...view, x: e.target.x(), y: e.target.y() })}
         onPointerDown={down} onPointerMove={move} onPointerUp={up}
         onPointerLeave={(e) => (tool === 'text' ? ((drawing.current = false), up(e)) : up(e))}
@@ -345,12 +437,25 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         <Layer listening={false}>
           <Background bg={bg} view={view} w={size.w} h={size.h} />
         </Layer>
-        {pdf && <Layer listening={false}><PdfLayer pdf={pdf} scale={view.scale} /></Layer>}
+        {pdf && (
+          <Layer listening={false}>
+            {visible && mine
+              ? visible.map((q) => <Group key={q.page.id} y={q.top - mine.top}><PdfLayer pdf={q.page.pdf!} scale={view.scale} /></Group>)
+              : <PdfLayer pdf={pdf} scale={view.scale} />}
+          </Layer>
+        )}
         <Layer ref={layerRef} listening={tool === 'select' || tool === 'text'}>
-          {shown.map((o) => (
-            <ObjectNode key={o.id} o={o} draggable={tool === 'select' && !o.locked} hidden={editing?.kind === 'text' && editing.obj.id === o.id} h={H} />
-          ))}
-          {cur && <ObjectNode o={cur} draggable={false} />}
+          {(visible ?? [null]).map((q) => {
+            const active = !q || q.page.id === pageId;
+            return (
+              <Group key={q?.page.id ?? pageId} y={q && mine ? q.top - mine.top : 0}>
+                {(active ? shown : q!.page.objects).map((o) => (
+                  <ObjectNode key={o.id} o={o} draggable={active && tool === 'select' && !o.locked} hidden={editing?.kind === 'text' && editing.obj.id === o.id} h={H} />
+                ))}
+                {active && cur && <ObjectNode o={cur} draggable={false} />}
+              </Group>
+            );
+          })}
         </Layer>
         <Layer ref={liveLayerRef} listening={false} />
         <Layer name="ui">

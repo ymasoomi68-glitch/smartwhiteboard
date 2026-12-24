@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
 import { Pause, Play, Square, Mic, MicOff, GripVertical } from 'lucide-react';
-import type { RecState, TeachingRecorder } from '../../features/screen-recorder/recorder';
+import type { TeachingRecorder } from '../../features/screen-recorder/recorder';
+import { useRecState, type RecStore } from '../../hooks/useRecorder';
 import { fmtSize, fmtTime } from '../../utils/format';
 
 /** شمارش معکوس پیش از شروع و نوار کنترل شناور هنگام ضبط */
-export default function RecorderBar({ state: s, rec }: { state: RecState; rec: TeachingRecorder }) {
+export default function RecorderBar({ store, rec }: { store: RecStore; rec: TeachingRecorder }) {
+  const s = useRecState(store, (x) => x);
   const [off, setOff] = useState({ x: 0, y: 0 });
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
 

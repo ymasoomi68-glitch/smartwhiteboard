@@ -1,12 +1,15 @@
 import type Konva from 'konva';
 import { AUDIO_KBPS, type RecSettings } from './settings';
+import { drawCursor, type CursorInfo } from './cursor';
+import { pointer } from './pointer';
+export type { CursorInfo };
 
 export type RecStatus = 'idle' | 'countdown' | 'recording' | 'paused' | 'saving';
 export interface RecState {
   status: RecStatus; count: number; elapsed: number; bytes: number;
   micOn: boolean; hasMic: boolean; level: number; warnings: string[]; error: string; mime: string;
 }
-export interface RecResult { blob: Blob; mime: string; duration: number; w: number; h: number }
+export interface RecResult { blob: Blob; mime: string; duration: number; w: number; h: number; wantMp4: boolean }
 
 export const INITIAL_STATE: RecState = { status: 'idle', count: 0, elapsed: 0, bytes: 0, micOn: false, hasMic: false, level: 0, warnings: [], error: '', mime: '' };
 
@@ -34,7 +37,7 @@ const errMsg = (e: unknown, mic: boolean) => {
   return (e as Error).message || 'خطای ناشناخته در ضبط.';
 };
 
-interface Opts { getStage: () => Konva.Stage | null; getBg: () => string; onState: (s: RecState) => void; onDone: (r: RecResult) => void }
+interface Opts { getStage: () => Konva.Stage | null; getBg: () => string; getCursor: () => CursorInfo; onState: (s: RecState) => void; onDone: (r: RecResult) => void }
 
 /** ضبط‌کنندهٔ تدریس: ترکیب تصویر (تخته / صفحه / پنجره) در یک بوم ۱۶:۹ + صدای میکروفون، و ضبط با MediaRecorder */
 export class TeachingRecorder {
@@ -67,7 +70,7 @@ export class TeachingRecorder {
         if (!supportInfo().display) throw new Error('این دستگاه ضبط صفحه را پشتیبانی نمی‌کند (در موبایل فقط «ضبط تخته» کار می‌کند).');
         try {
           this.display = await navigator.mediaDevices.getDisplayMedia({
-            video: { frameRate: cfg.fps, displaySurface: cfg.mode === 'window' ? 'window' : 'monitor' } as MediaTrackConstraints,
+            video: { frameRate: cfg.fps, cursor: 'always', displaySurface: cfg.mode === 'window' ? 'window' : 'monitor' } as MediaTrackConstraints,
             audio: false,
           });
         } catch (e) { throw new Error(errMsg(e, false)); }
@@ -132,9 +135,16 @@ export class TeachingRecorder {
     if (this.cfg.mode === 'board') {
       const stage = this.o.getStage();
       if (!stage) return;
-      const cs = Array.from(stage.container().querySelectorAll('canvas')).slice(0, -1); // لایهٔ آخر: دستگیره‌ها و کادر انتخاب
+      const layers = stage.getLayers().slice(0, -1); // لایهٔ آخر: دستگیره‌ها و کادر انتخاب
       const { dw, dh, dx, dy } = fit(stage.width(), stage.height());
-      for (const cv of cs) if (cv.width && cv.height) c.drawImage(cv, 0, 0, cv.width, cv.height, dx, dy, dw, dh);
+      for (const l of layers) {
+        const cv = l.getNativeCanvasElement();
+        if (cv.width && cv.height) c.drawImage(cv, 0, 0, cv.width, cv.height, dx, dy, dw, dh);
+      }
+      if (this.cfg.cursor && pointer.inside) {
+        const k = dw / stage.width();
+        drawCursor(c, dx + pointer.x * k, dy + pointer.y * k, k, this.o.getCursor());
+      }
     } else if (this.video && this.video.videoWidth) {
       const { dw, dh, dx, dy } = fit(this.video.videoWidth, this.video.videoHeight);
       c.drawImage(this.video, dx, dy, dw, dh);
@@ -177,11 +187,11 @@ export class TeachingRecorder {
     this.set({ status: 'saving', elapsed: duration });
     rec.onstop = () => {
       const blob = new Blob(this.chunks, { type: this.mime.split(';')[0] });
-      const w = this.W, h = this.H, mime = this.mime;
+      const w = this.W, h = this.H, mime = this.mime, wantMp4 = this.cfg.format === 'mp4';
       this.teardown();
       if (blob.size === 0) { this.set({ ...INITIAL_STATE, error: 'ضبط داده‌ای تولید نکرد؛ دوباره تلاش کنید.' }); return; }
       this.set({ ...INITIAL_STATE });
-      this.o.onDone({ blob, mime, duration, w, h });
+      this.o.onDone({ blob, mime, duration, w, h, wantMp4 });
     };
     try { if (rec.state !== 'inactive') rec.stop(); else rec.onstop?.(new Event('stop')); } catch { rec.onstop?.(new Event('stop')); }
   }

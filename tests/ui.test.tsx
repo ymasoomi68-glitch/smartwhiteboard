@@ -83,7 +83,7 @@ describe.skipIf(!hasCanvas)('رابط کاربری (jsdom + canvas)', () => {
     const input = q('input[type=file][accept*="pdf"]') as HTMLInputElement;
     Object.defineProperty(input, 'files', { value: [new File([await d.save()], 'ریاضی پنجم.pdf', { type: 'application/pdf' })], configurable: true });
     await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); }); await wait(1500);
-    expect(el.textContent).toContain('ریاضی پنجم'); expect(el.textContent).toContain('از ۴');
+    expect(el.textContent).toContain('ریاضی پنجم'); expect(el.textContent).toContain('از ۳');
     // ضبط ذخیره‌شده → تبدیل برای شاد
     const { saveRecording, listRecordings } = await import('../src/services/recording/videoStore');
     const web = new Blob([readFileSync(join(FIX, 'sample.webm'))], { type: 'video/webm' });

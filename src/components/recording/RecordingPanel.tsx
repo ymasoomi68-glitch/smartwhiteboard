@@ -4,11 +4,13 @@ import ShadDialog from './ShadDialog';
 import { kvGet, kvSet } from '../../services/storage/db';
 import { deleteRecording, extOf, getRecording, listRecordings, renameRecording, storageInfo, type RecMeta } from '../../services/recording/videoStore';
 import { AUDIO_KBPS, DEFAULT_KBPS, DEFAULT_SETTINGS, type RecMode, type RecSettings } from '../../features/screen-recorder/settings';
-import { supportInfo, type RecState, type TeachingRecorder } from '../../features/screen-recorder/recorder';
+import { supportInfo, type TeachingRecorder } from '../../features/screen-recorder/recorder';
 import { fa, safeName } from '../../utils';
 import { fmtDate, fmtSize, fmtTime } from '../../utils/format';
+import { useRecState, type RecStore } from '../../hooks/useRecorder';
+import { askConfirm } from '../dialogs/dialogs';
 
-interface Props { state: RecState; rec: TeachingRecorder; version: number; focusId: string | null; onClose: () => void }
+interface Props { store: RecStore; rec: TeachingRecorder; version: number; focusId: string | null; onClose: () => void }
 
 const MODES: { id: RecMode; label: string; hint: string; Icon: typeof Mic }[] = [
   { id: 'board', label: 'فقط تخته', hint: 'منو و نوار ابزار در ویدئو نمی‌آید (پیشنهادی)', Icon: Presentation },
@@ -33,7 +35,8 @@ function Player({ meta }: { meta: RecMeta }) {
   return url ? <video key={url} src={url} controls onLoadedMetadata={(e) => fix(e.currentTarget)} className="aspect-video w-full rounded-lg bg-black" /> : <div className="aspect-video w-full animate-pulse rounded-lg bg-slate-200" />;
 }
 
-export default function RecordingPanel({ state, rec, version, focusId, onClose }: Props) {
+export default function RecordingPanel({ store: recStore, rec, version, focusId, onClose }: Props) {
+  const state = useRecState(recStore, (s) => s);
   const [tab, setTab] = useState<'rec' | 'videos'>('rec');
   const [cfg, setCfg] = useState<RecSettings>(DEFAULT_SETTINGS);
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
@@ -73,7 +76,7 @@ export default function RecordingPanel({ state, rec, version, focusId, onClose }
     a.href = URL.createObjectURL(b); a.download = `${safeName(m.name, 'teaching')}.${extOf(m.mime)}`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   };
-  const remove = async (m: RecMeta) => { if (!confirm(`ویدئوی «${m.name}» حذف شود؟`)) return; await deleteRecording(m.id); if (sel === m.id) setSel(null); reload(); };
+  const remove = async (m: RecMeta) => { if (!(await askConfirm(`ویدئوی «${m.name}» حذف شود؟`))) return; await deleteRecording(m.id); if (sel === m.id) setSel(null); reload(); };
   const doRename = async () => { if (!rn) return; const n = rn.v.trim(); if (n) await renameRecording(rn.id, n); setRn(null); reload(); };
 
   const tabBtn = (id: 'rec' | 'videos', label: string) => (
@@ -138,18 +141,23 @@ export default function RecordingPanel({ state, rec, version, focusId, onClose }
             )}
           </div>
 
+          <label className={lbl}>قالب فایل
+            <select className={inp} value={cfg.format} onChange={(e) => set({ format: e.target.value as RecSettings['format'] })}>
+              <option value="auto">خودکار ({sup.mp4 ? 'MP4' : 'WebM'})</option>
+              <option value="mp4">MP4</option>
+              <option value="webm">WebM</option>
+            </select>
+            {cfg.format === 'mp4' && !sup.mp4 && <span className="text-amber-700">این مرورگر مستقیم MP4 ضبط نمی‌کند؛ پس از ضبط خودکار تبدیل می‌شود (کمی زمان می‌برد).</span>}
+          </label>
+          {cfg.mode === 'board' && (
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.cursor} onChange={(e) => set({ cursor: e.target.checked })} />نمایش مکان‌نما (مداد) در ویدئو</label>
+          )}
+
           <details className="rounded-lg border border-slate-200 p-2 text-sm">
-            <summary className="cursor-pointer">تنظیمات پیشرفته (نرخ بیت و قالب)</summary>
+            <summary className="cursor-pointer">تنظیمات پیشرفته (نرخ بیت)</summary>
             <div className="mt-2 flex flex-col gap-2">
               <label className={lbl}>نرخ بیت تصویر: {fa(cfg.videoKbps)} کیلوبیت بر ثانیه
                 <input type="range" min={200} max={5000} step={50} value={cfg.videoKbps} onChange={(e) => set({ videoKbps: +e.target.value })} />
-              </label>
-              <label className={lbl}>قالب فایل
-                <select className={inp} value={cfg.format} onChange={(e) => set({ format: e.target.value as RecSettings['format'] })}>
-                  <option value="auto">خودکار ({sup.mp4 ? 'MP4' : 'WebM'})</option>
-                  {sup.mp4 && <option value="mp4">MP4</option>}
-                  <option value="webm">WebM</option>
-                </select>
               </label>
               <button onClick={() => set({ videoKbps: DEFAULT_KBPS[cfg.height] })} className="self-start text-xs text-accent underline">بازگشت به مقدار پیشنهادی</button>
             </div>
@@ -176,7 +184,7 @@ export default function RecordingPanel({ state, rec, version, focusId, onClose }
               <div className="flex flex-wrap gap-1.5">
                 <button onClick={() => setShad(cur)} className="flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-bold text-white"><Send size={16} />آماده‌سازی برای شاد</button>
                 <button onClick={() => download(cur)} className="flex items-center gap-1 rounded-lg bg-slate9 px-3 py-1.5 text-sm text-white"><Download size={16} />دانلود</button>
-                <button onClick={() => { if (confirm('این ویدئو حذف شود و ضبط جدیدی انجام دهید؟')) { remove(cur).then(() => setTab('rec')); } }} className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50"><RotateCcw size={16} />ضبط مجدد</button>
+                <button onClick={async () => { if (await askConfirm('این ویدئو حذف شود و ضبط جدیدی انجام دهید؟')) { remove(cur).then(() => setTab('rec')); } }} className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50"><RotateCcw size={16} />ضبط مجدد</button>
               </div>
             </div>
           )}

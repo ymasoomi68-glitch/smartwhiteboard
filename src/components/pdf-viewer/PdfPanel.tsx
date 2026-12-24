@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { X, Upload, Search, Trash2, ChevronRight, ChevronLeft } from 'lucide-react';
 import type { Book, Page } from '../../types';
 import { fa, safeName } from '../../utils';
+import { askConfirm } from '../dialogs/dialogs';
+import { toEnDigits, toFaDigits } from '../../utils/text';
 import { renderPageTask, searchPdf } from '../../services/pdf/pdfStore';
 import { downloadBlob, exportAnnotatedPdf, exportPagePdf, exportPagePng } from '../../services/export/pdfExport';
 
@@ -72,14 +74,14 @@ export default function PdfPanel({ books, pages, current, go, onImport, onDelete
               className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
               {books.map((b) => <option key={b.id} value={b.id}>{b.name} ({fa(b.pages)} صفحه)</option>)}
             </select>
-            <button onClick={() => confirm(`کتاب «${book.name}» و همهٔ حاشیه‌نویسی‌های آن حذف شود؟`) && onDelete(book)} aria-label="حذف کتاب" className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 size={18} /></button>
+            <button onClick={async () => { if (await askConfirm(`کتاب «${book.name}» و همهٔ حاشیه‌نویسی‌های آن حذف شود؟`)) onDelete(book); }} aria-label="حذف کتاب" className="rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 size={18} /></button>
           </div>
           <div className="flex items-center gap-1 text-sm">
             <button aria-label="صفحهٔ قبل" disabled={curN <= 1} onClick={() => goPage(curN - 1)} className="rounded-lg p-1.5 hover:bg-slate-100 disabled:opacity-30"><ChevronRight size={18} /></button>
             <span className="min-w-20 text-center">{curN ? `${fa(curN)} از ${fa(book.pages)}` : `${fa(book.pages)} صفحه`}</span>
             <button aria-label="صفحهٔ بعد" disabled={!curN || curN >= book.pages} onClick={() => goPage(curN + 1)} className="rounded-lg p-1.5 hover:bg-slate-100 disabled:opacity-30"><ChevronLeft size={18} /></button>
-            <input aria-label="شمارهٔ صفحه" inputMode="numeric" value={jump} onChange={(e) => setJump(e.target.value.replace(/\D/g, ''))} placeholder="شمارهٔ صفحه"
-              onKeyDown={(e) => { if (e.key === 'Enter') { goPage(Math.min(book.pages, Math.max(1, +jump || 1))); setJump(''); } }}
+            <input aria-label="شمارهٔ صفحه" inputMode="numeric" value={jump} onChange={(e) => setJump(toFaDigits(toEnDigits(e.target.value).replace(/\D/g, '')))} placeholder="شمارهٔ صفحه"
+              onKeyDown={(e) => { if (e.key === 'Enter') { goPage(Math.min(book.pages, Math.max(1, +toEnDigits(jump) || 1))); setJump(''); } }}
               className="ms-auto w-24 rounded-lg border border-slate-300 px-2 py-1 text-sm" />
           </div>
           <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); stop.current.v = true; stop.current = { v: false }; const s = stop.current; run('در حال جست‌وجو…', async () => { setRes(null); const r = await searchPdf(book.id, q, book.pages, (n) => setMsg(`در حال جست‌وجو… ${fa(n)} از ${fa(book.pages)}`), s); setRes(r); return r.length ? '' : 'موردی پیدا نشد. (جست‌وجو فقط در PDFهای دارای متن قابل انتخاب کار می‌کند.)'; }); }}>

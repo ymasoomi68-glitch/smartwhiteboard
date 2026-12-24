@@ -13,18 +13,25 @@ export async function renderOverlay(objects: Obj[], W: number, H: number, ratio 
   document.body.appendChild(host);
   const root = createRoot(host);
   let stage: Konva.Stage | null = null;
-  await new Promise<void>((res) => {
-    root.render(
-      <Stage width={W} height={H} ref={(s) => { stage = s; }}>
-        <Layer listening={false}>{objects.map((o) => <ObjectNode key={o.id} o={o} draggable={false} />)}</Layer>
-      </Stage>,
-    );
-    requestAnimationFrame(() => requestAnimationFrame(() => res()));
-  });
-  const s = stage as Konva.Stage | null;
-  s?.draw();
-  const url = s ? s.toDataURL({ pixelRatio: ratio }) : null;
-  root.unmount();
-  host.remove();
-  return url;
+  root.render(
+    <Stage width={W} height={H} ref={(s) => { stage = s; }}>
+      <Layer listening={false}>{objects.map((o) => <ObjectNode key={o.id} o={o} draggable={false} />)}</Layer>
+    </Stage>,
+  );
+  try {
+    // تا همهٔ اشیا واقعاً روی بوم ساخته نشده‌اند عکس نمی‌گیریم؛ خروجیِ بدون حاشیه‌نویسی هرگز بی‌صدا ساخته نمی‌شود
+    const until = Date.now() + 8000;
+    const ready = () => ((stage as Konva.Stage | null)?.find('.obj').length ?? 0) >= objects.length;
+    while (!ready()) {
+      if (Date.now() > until) throw new Error('آماده‌سازی حاشیه‌نویسی‌ها انجام نشد؛ دوباره تلاش کنید.');
+      await new Promise((r) => setTimeout(r, 16));
+    }
+    await new Promise((r) => setTimeout(r, 32));
+    const s = stage as unknown as Konva.Stage;
+    s.draw();
+    return s.toDataURL({ pixelRatio: ratio });
+  } finally {
+    root.unmount();
+    host.remove();
+  }
 }

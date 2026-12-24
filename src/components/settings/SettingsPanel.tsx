@@ -1,3 +1,4 @@
+import { askConfirm, askPrompt } from '../dialogs/dialogs';
 import { useEffect, useRef, useState } from 'react';
 import { X, Plus, Pencil, Trash2, Download, Upload, HardDrive, ShieldCheck } from 'lucide-react';
 import { listProjects, type ProjectMeta } from '../../services/storage/projects';
@@ -68,9 +69,9 @@ export default function SettingsPanel(p: Props) {
                       <span className="block truncate text-sm font-bold">{m.name}{m.id === p.currentId && ' (باز است)'}</span>
                       <span className="block text-xs text-slate-500">{fa(m.pages)} صفحه • {fa(m.books)} کتاب • {fmtDate(m.updatedAt)}</span>
                     </button>
-                    <button aria-label="تغییر نام" title="تغییر نام" onClick={() => { const n = prompt('نام پروژه:', m.name)?.trim(); if (n) run('', () => p.onRename(m.id, n)); }} className="rounded-lg p-1.5 hover:bg-slate-100"><Pencil size={16} /></button>
+                    <button aria-label="تغییر نام" title="تغییر نام" onClick={async () => { const n = (await askPrompt('نام پروژه:', m.name))?.trim(); if (n) run('', () => p.onRename(m.id, n)); }} className="rounded-lg p-1.5 hover:bg-slate-100"><Pencil size={16} /></button>
                     <button aria-label="خروجی گرفتن از پروژه" title="خروجی گرفتن از پروژه (فایل پشتیبان همین پروژه)" onClick={() => doBackup([m.id], true, false, false, m.name)} className="rounded-lg p-1.5 hover:bg-slate-100"><Download size={16} /></button>
-                    <button aria-label="حذف" title="حذف" onClick={() => { if (confirm(`پروژهٔ «${m.name}» و کتاب‌های اختصاصی آن حذف شود؟ این کار برگشت‌پذیر نیست.`)) run('', () => p.onDelete(m.id)); }} className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
+                    <button aria-label="حذف" title="حذف" onClick={async () => { if (await askConfirm(`پروژهٔ «${m.name}» و کتاب‌های اختصاصی آن حذف شود؟ این کار برگشت‌پذیر نیست.`)) run('', () => p.onDelete(m.id)); }} className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={16} /></button>
                   </div>
                 </li>
               ))}
@@ -107,8 +108,8 @@ export default function SettingsPanel(p: Props) {
                   <label className={row}><span><input type="radio" name="md" checked={mode === 'merge'} onChange={() => setMode('merge')} /> افزودن به اطلاعات فعلی (امن، پیشنهادی)</span></label>
                   <label className={row}><span><input type="radio" name="md" checked={mode === 'replace'} onChange={() => setMode('replace')} /> جایگزین‌کردن همهٔ اطلاعات فعلی</span></label>
                   {mode === 'replace' && <p role="alert" className="rounded-md bg-red-50 p-2 text-xs text-red-700">همهٔ پروژه‌ها، کتاب‌ها و ویدئوهای فعلی پاک می‌شوند. اگر مطمئن نیستید، اول نسخهٔ پشتیبان بگیرید.</p>}
-                  <button disabled={busy} onClick={() => {
-                    if (mode === 'replace' && !confirm('همهٔ اطلاعات فعلی پاک و با این پشتیبان جایگزین شود؟')) return;
+                  <button disabled={busy} onClick={async () => {
+                    if (mode === 'replace' && !await askConfirm('همهٔ اطلاعات فعلی پاک و با این پشتیبان جایگزین شود؟')) return;
                     run('در حال بازیابی…', async () => {
                       const r = await restoreBackup(parsed.file, parsed.p, mode, true, setMsg);
                       setParsed(null); await p.onRestored(r.currentId);
@@ -161,7 +162,7 @@ export default function SettingsPanel(p: Props) {
               <h3 className="text-sm font-bold text-red-700">حذف همهٔ اطلاعات</h3>
               <p className="text-xs text-slate-600">همهٔ پروژه‌ها، کتاب‌ها، ویدئوها و تنظیمات این برنامه از این دستگاه پاک می‌شود. قبلش پشتیبان بگیرید.</p>
               <button disabled={busy} className="rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
-                onClick={() => { if (prompt('برای تأیید حذف کامل، کلمهٔ «حذف» را بنویسید:')?.trim() === 'حذف') run('در حال حذف…', async () => { await p.onWipe(); }); }}>حذف همهٔ اطلاعات…</button>
+                onClick={async () => { if ((await askPrompt('برای تأیید حذف کامل، کلمهٔ «حذف» را بنویسید:'))?.trim() === 'حذف') run('در حال حذف…', async () => { await p.onWipe(); }); }}>حذف همهٔ اطلاعات…</button>
             </div>
           </>
         )}
