@@ -1,7 +1,7 @@
 import type Konva from 'konva';
 import { AUDIO_KBPS, type RecSettings } from './settings';
 import { drawCursor, type CursorInfo } from './cursor';
-import { pointer } from './pointer';
+import { pointer, union, type Rect } from './pointer';
 export type { CursorInfo };
 
 export type RecStatus = 'idle' | 'countdown' | 'recording' | 'paused' | 'saving';
@@ -51,6 +51,14 @@ export class TeachingRecorder {
   private frameT?: number; private tickT?: number; private cdT?: number;
   private t0 = 0; private acc = 0; private silentSince = 0; private cancelled = false;
   private onVis = () => this.refreshWarnings();
+  // فقط ناحیه‌ای از ویدئو که عوض شده دوباره کشیده می‌شود (کپی کل صفحه در هر فریم قلم را کند می‌کرد)
+  private watched = new Set<Konva.Layer>(); private full = true; private region: Rect | null = null;
+  private cursorBox: Rect | null = null; private viewKey = '';
+  private onLayerDraw = (e: { currentTarget: unknown }) => {
+    if ((e.currentTarget as Konva.Layer).name() === 'live' && pointer.stroking) {
+      if (pointer.damage) { this.region = union(this.region, pointer.damage); pointer.damage = null; }
+    } else this.full = true;
+  };
 
   constructor(private o: Opts) {}
   get state() { return this.st; }
@@ -129,26 +137,50 @@ export class TeachingRecorder {
 
   private drawFrame() {
     const c = this.ctx2d!, W = this.W, H = this.H;
-    c.fillStyle = this.cfg.mode === 'board' ? this.o.getBg() : '#000000';
+    const fit = (sw: number, sh: number) => { const k = Math.min(W / sw, H / sh); return { k, dw: sw * k, dh: sh * k, dx: (W - sw * k) / 2, dy: (H - sh * k) / 2 }; };
+    if (this.cfg.mode === 'board') return this.drawBoard(c, fit);
+    c.fillStyle = '#000000';
     c.fillRect(0, 0, W, H);
-    const fit = (sw: number, sh: number) => { const k = Math.min(W / sw, H / sh); return { dw: sw * k, dh: sh * k, dx: (W - sw * k) / 2, dy: (H - sh * k) / 2 }; };
-    if (this.cfg.mode === 'board') {
-      const stage = this.o.getStage();
-      if (!stage) return;
-      const layers = stage.getLayers().slice(0, -1); // لایهٔ آخر: دستگیره‌ها و کادر انتخاب
-      const { dw, dh, dx, dy } = fit(stage.width(), stage.height());
-      for (const l of layers) {
-        const cv = l.getNativeCanvasElement();
-        if (cv.width && cv.height) c.drawImage(cv, 0, 0, cv.width, cv.height, dx, dy, dw, dh);
-      }
-      if (this.cfg.cursor && pointer.inside) {
-        const k = dw / stage.width();
-        drawCursor(c, dx + pointer.x * k, dy + pointer.y * k, k, this.o.getCursor());
-      }
-    } else if (this.video && this.video.videoWidth) {
+    if (this.video && this.video.videoWidth) {
       const { dw, dh, dx, dy } = fit(this.video.videoWidth, this.video.videoHeight);
       c.drawImage(this.video, dx, dy, dw, dh);
     }
+  }
+
+  private drawBoard(c: CanvasRenderingContext2D, fit: (w: number, h: number) => { k: number; dw: number; dh: number; dx: number; dy: number }) {
+    const stage = this.o.getStage();
+    if (!stage) return;
+    const layers = stage.getLayers().slice(0, -1); // لایهٔ آخر: دستگیره‌ها و کادر انتخاب
+    for (const l of layers) if (!this.watched.has(l)) { l.on('draw.rec', this.onLayerDraw); this.watched.add(l); this.full = true; }
+    const key = this.o.getBg() + stage.width() + 'x' + stage.height();
+    if (key !== this.viewKey) { this.viewKey = key; this.full = true; }
+    const { k, dw, dh, dx, dy } = fit(stage.width(), stage.height());
+    const toVideo = (r: Rect): Rect => ({ x0: Math.floor(dx + r.x0 * k), y0: Math.floor(dy + r.y0 * k), x1: Math.ceil(dx + r.x1 * k), y1: Math.ceil(dy + r.y1 * k) });
+
+    const info = this.o.getCursor();
+    let cursorNow: Rect | null = null;
+    if (this.cfg.cursor && pointer.inside) {
+      const m = Math.max(34, info.width * info.scale);
+      cursorNow = toVideo({ x0: pointer.x - m, y0: pointer.y - m, x1: pointer.x + m, y1: pointer.y + m });
+    }
+    let area: Rect = { x0: 0, y0: 0, x1: this.W, y1: this.H };
+    if (!this.full) {
+      let r: Rect | null = this.region ? toVideo(this.region) : null;
+      if (this.cursorBox) r = union(r, this.cursorBox);
+      if (cursorNow) r = union(r, cursorNow);
+      area = r ?? { x0: 0, y0: 0, x1: 2, y1: 2 }; // تغییرِ ناچیز تا جریان ویدئو فریم بفرستد
+    }
+    this.full = false; this.region = null; this.cursorBox = cursorNow;
+
+    c.save();
+    c.beginPath(); c.rect(area.x0, area.y0, area.x1 - area.x0, area.y1 - area.y0); c.clip();
+    c.fillStyle = this.o.getBg(); c.fillRect(0, 0, this.W, this.H);
+    for (const l of layers) {
+      const cv = l.getNativeCanvasElement();
+      if (cv.width && cv.height) c.drawImage(cv, 0, 0, cv.width, cv.height, dx, dy, dw, dh);
+    }
+    if (cursorNow) drawCursor(c, dx + pointer.x * k, dy + pointer.y * k, k, info);
+    c.restore();
   }
 
   private elapsed() { return this.st.status === 'recording' ? this.acc + (performance.now() - this.t0) / 1000 : this.acc; }
@@ -204,6 +236,7 @@ export class TeachingRecorder {
     this.display?.getTracks().forEach((t) => t.stop());
     this.mic?.getTracks().forEach((t) => t.stop());
     this.video?.remove();
+    this.watched.forEach((l) => l.off('draw.rec')); this.watched.clear(); this.full = true; this.region = this.cursorBox = null; this.viewKey = '';
     void this.actx?.close().catch(() => undefined);
     this.display = this.mic = this.video = this.actx = this.gain = this.analyser = this.rec = undefined;
   }

@@ -6,7 +6,7 @@ export function drawCursor(c: CanvasRenderingContext2D, x: number, y: number, k:
   c.translate(x, y);
   c.scale(k, k);
   c.lineJoin = 'round';
-  if (i.tool === 'pen') {
+  if (i.tool === 'pen' || i.tool === 'magic') {
     // مداد؛ نوک آن دقیقاً روی نقطهٔ نوشتن
     const poly = (pts: number[], fill: string) => {
       c.beginPath(); c.moveTo(pts[0], pts[1]);

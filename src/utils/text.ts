@@ -4,7 +4,8 @@ export const toEnDigits = (s: string) => s.replace(/[\u06F0-\u06F9\u0660-\u0669]
 
 /** جهت متن با اولین حرف تعیین می‌شود؛ متنِ بدون حرف (خالی یا فقط عدد) راست‌چین است */
 export function textDir(s: string): 'rtl' | 'ltr' {
+  if (s.startsWith('\u202D')) return 'ltr'; // عبارت ریاضیِ قلم جادویی
   const m = /[A-Za-z\u00C0-\u024F\u0590-\u08FF\uFB1D-\uFEFC]/.exec(s.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, ''));
   return m && m[0] < '\u0590' ? 'ltr' : 'rtl';
 }
-export const localizeDigits = (s: string) => (textDir(s) === 'rtl' ? toFaDigits(s) : toEnDigits(s));
+export const localizeDigits = (s: string) => (s.startsWith('\u202D') || textDir(s) === 'rtl' ? toFaDigits(s) : toEnDigits(s));

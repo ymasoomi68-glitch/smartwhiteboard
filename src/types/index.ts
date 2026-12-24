@@ -1,4 +1,4 @@
-export type Tool = 'select' | 'pen' | 'marker' | 'eraser' | 'text' | 'shape' | 'hand';
+export type Tool = 'select' | 'pen' | 'magic' | 'marker' | 'eraser' | 'text' | 'shape' | 'hand';
 export type Bg = 'white' | 'grid' | 'ruled' | 'dots' | 'math' | 'handwriting' | 'axes' | 'pdf';
 export type ShapeKind = 'line' | 'dashed' | 'arrow' | 'rect' | 'square' | 'circle' | 'ellipse' | 'triangle' | 'polygon' | 'curve' | 'arc' | 'angle' | 'wedge' | 'grid' | 'poly';
 export const DRAW_SHAPES: ShapeKind[] = ['line', 'dashed', 'arrow', 'rect', 'square', 'circle', 'ellipse', 'triangle', 'polygon', 'curve', 'arc', 'angle'];

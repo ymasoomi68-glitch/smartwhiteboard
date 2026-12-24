@@ -1,6 +1,6 @@
 export type RecMode = 'board' | 'screen' | 'window';
 export interface RecSettings {
-  mode: RecMode; height: 480 | 720 | 1080; fps: 25 | 30;
+  mode: RecMode; height: 480 | 720 | 1080; fps: 15 | 25 | 30;
   mic: boolean; deviceId: string; videoKbps: number; format: 'auto' | 'mp4' | 'webm';
   /** کشیدن مکان‌نما در ضبط تخته */
   cursor: boolean;

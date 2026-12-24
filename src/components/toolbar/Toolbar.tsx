@@ -1,9 +1,10 @@
-import { MousePointer2, Pen, Highlighter, Eraser, Type, Shapes, Hand, ImagePlus, Table2 } from 'lucide-react';
+import { MousePointer2, Pen, Highlighter, Eraser, Type, Shapes, Hand, ImagePlus, Table2, WandSparkles } from 'lucide-react';
 import type { Tool } from '../../types';
 
 const TOOLS: { id: Tool; label: string; Icon: typeof Pen }[] = [
   { id: 'select', label: 'انتخاب', Icon: MousePointer2 },
   { id: 'pen', label: 'قلم', Icon: Pen },
+  { id: 'magic', label: 'جادویی', Icon: WandSparkles },
   { id: 'marker', label: 'ماژیک', Icon: Highlighter },
   { id: 'eraser', label: 'پاک‌کن', Icon: Eraser },
   { id: 'text', label: 'متن', Icon: Type },

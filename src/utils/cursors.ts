@@ -8,6 +8,7 @@ const pencil = (fill: string) =>
 /** مکان‌نمای هر ابزار؛ نوک مداد/ماژیک در نقطهٔ (۳،۲۵) است */
 export function cursorFor(tool: Tool): string {
   switch (tool) {
+    case 'magic': return `${svg(pencil('#a855f7'))} 3 25, crosshair`;
     case 'pen': return `${svg(pencil('#fbbf24'))} 3 25, crosshair`;
     case 'marker': return `${svg(pencil('#fde047'))} 3 25, crosshair`;
     case 'eraser': return 'cell';

@@ -14,6 +14,7 @@ import SettingsPanel from './components/settings/SettingsPanel';
 import PwaBanner from './components/settings/PwaBanner';
 import { useRecorder, useRecState } from './hooks/useRecorder';
 import DialogHost, { askConfirm, askPrompt, showAlert } from './components/dialogs/dialogs';
+import { useMagicPen } from './components/magic-pen/useMagicPen';
 import Mp4Convert from './components/recording/Mp4Convert';
 import { bookLayout, fileIndexes, slotAt } from './utils/book';
 import { toEnDigits } from './utils/text';
@@ -37,6 +38,7 @@ const STRAIGHTEN_KEY = 'smartwb.straighten';
 const DEFAULT_CFG: Record<Tool, ToolCfg> = {
   select: { color: '#111827', width: 1, opacity: 1, ...TXT },
   pen: { color: '#111827', width: 4, opacity: 1, ...TXT },
+  magic: { color: '#111827', width: 4, opacity: 1, ...TXT },
   marker: { color: '#f59e0b', width: 22, opacity: 0.4, ...TXT },
   eraser: { color: '#000', width: 30, opacity: 1, ...TXT },
   text: { color: '#111827', width: 1, opacity: 1, ...TXT },
@@ -173,6 +175,24 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const latest = useRef({ doc, views });
+  latest.current = { doc, views };
+  const magic = useMagicPen({
+    active: tool === 'magic',
+    getDoc: () => latest.current.doc,
+    getScale: (id) => {
+      const p = latest.current.doc?.pages.find((q) => q.id === id);
+      return latest.current.views[p?.pdf ? 'book:' + p.pdf.id : id]?.scale ?? 1;
+    },
+    replace: (id, fn) => {
+      const p = latest.current.doc?.pages.find((q) => q.id === id);
+      if (!p) return;
+      const hh = (hist.current[id] ??= { past: [], future: [] }), next = fn(p.objects);
+      hh.past.push(p.objects); hh.future = [];
+      if (hh.past.length > HIST_MAX) hh.past.shift();
+      setDoc((d) => d && { ...d, pages: d.pages.map((q) => (q.id === id ? { ...q, objects: next } : q)) });
+    },
+  });
   // با عوض‌شدن صفحه، فقط انتخاب‌هایی که در صفحهٔ جدید نیستند کنار می‌روند
   const curPage = doc?.pages[doc.current];
   useEffect(() => setSel((s) => s.filter((i) => curPage?.objects.some((o) => o.id === i))), [curPage?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -417,9 +437,9 @@ export default function App() {
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-hidden">
           <Board
             key={viewKey} pageId={page.id} slots={slots} activate={(i) => setDoc((d) => d && { ...d, current: i })} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} straighten={straighten} view={view} setView={setView}
-            onCommit={commit} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
+            onCommit={commit} onInkStart={magic.hold} onInk={magic.add} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
           />
-          <OptionsBar tool={tool} cfg={cfgs[tool]} straighten={straighten} setStraighten={setStraighten} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
+          <OptionsBar onTrain={magic.train} tool={tool} cfg={cfgs[tool]} straighten={straighten} setStraighten={setStraighten} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
           {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
           {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={goPage} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {panel === 'settings' && projectId && <SettingsPanel currentId={projectId} version={projVer} onClose={() => setPanel(null)} onSwitch={switchProject} onNew={newProject} onRename={renameProj} onDelete={deleteProj} onRestored={restored} onWipe={wipe} />}
@@ -427,6 +447,7 @@ export default function App() {
           <RecorderBar store={recorder.store} rec={recorder.rec} />
           {convert && <Mp4Convert blob={convert.blob} meta={convert.meta} onClose={(id) => { setConvert(null); setRecFocus(id); setRecVersion((v) => v + 1); setPanel('rec'); }} />}
           <PwaBanner />
+          {magic.ui}
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
               objs={selObjs} canPaste={clip.current.length > 0}

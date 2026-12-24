@@ -118,7 +118,7 @@ export default function RecordingPanel({ store: recStore, rec, version, focusId,
               </select>
             </label>
             <label className={lbl}>نرخ فریم
-              <select className={inp} value={cfg.fps} onChange={(e) => set({ fps: +e.target.value as 25 | 30 })}><option value={25}>۲۵ (پیشنهادی)</option><option value={30}>۳۰</option></select>
+              <select className={inp} value={cfg.fps} onChange={(e) => set({ fps: +e.target.value as 15 | 25 | 30 })}><option value={15}>۱۵ (سیستم ضعیف)</option><option value={25}>۲۵ (پیشنهادی)</option><option value={30}>۳۰</option></select>
             </label>
             <label className={`${lbl} col-span-2`}>نسبت تصویر
               <input className={inp} value="۱۶:۹ (افقی)" readOnly aria-readonly="true" />

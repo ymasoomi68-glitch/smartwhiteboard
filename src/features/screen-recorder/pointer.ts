@@ -1,2 +1,4 @@
-/** وضعیت لحظه‌ای اشاره‌گر روی تخته (برای کشیدن مکان‌نما در ویدئو)؛ عمداً خارج از React است */
-export const pointer = { x: 0, y: 0, inside: false, down: false };
+/** وضعیت لحظه‌ای اشاره‌گر روی تخته (برای ضبط)؛ عمداً خارج از React است */
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+export const pointer = { x: 0, y: 0, inside: false, down: false, stroking: false, damage: null as Rect | null };
+export const union = (a: Rect | null, b: Rect): Rect => (a ? { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) } : { ...b });

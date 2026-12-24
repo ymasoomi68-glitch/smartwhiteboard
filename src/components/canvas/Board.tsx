@@ -8,7 +8,7 @@ import ObjectNode from './ObjectNode';
 import TextEditor, { measureText } from './TextEditor';
 import { slotAt, type Slot } from '../../utils/book';
 import { textDir } from '../../utils/text';
-import { pointer } from '../../features/screen-recorder/pointer';
+import { pointer, union } from '../../features/screen-recorder/pointer';
 import PdfLayer from './PdfLayer';
 import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
 import { baseObj, hitStroke, toLocal } from '../../utils';
@@ -20,6 +20,8 @@ import { refine } from '../../features/drawing/refine';
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; straighten: boolean; view: View;
   setView: (v: View, rebase?: boolean) => void; onCommit: (o: Obj[]) => void;
+  /** قلم جادویی: شروع خط و پایان خط */
+  onInkStart?: () => void; onInk?: (pageId: string, id: string) => void;
   /** همهٔ صفحه‌های کتاب جاری (برای اسکرول پیوسته) و صفحهٔ جاری */
   slots?: Slot[]; pageId: string; activate: (index: number) => void;
   sel: string[]; setSel: (s: string[]) => void; stageRef: RefObject<Konva.Stage>; pdf?: PdfRef;
@@ -30,7 +32,8 @@ const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
 const LINE_PX = 33; // تبدیل deltaMode=خط به پیکسل
 type P2 = { x: number; y: number };
 
-export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf, slots, pageId, activate }: Props) {
+export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf, slots, pageId, activate, onInkStart, onInk }: Props) {
+  const isInk = tool === 'pen' || tool === 'magic' || tool === 'marker';
   const box = useRef<HTMLDivElement>(null);
   const layerRef = useRef<Konva.Layer>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -55,6 +58,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const liveLayerRef = useRef<Konva.Layer>(null), lineRef = useRef<Konva.Line | null>(null), ptsRef = useRef<number[]>([]);
   const cancelLive = () => {
     lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
+    pointer.stroking = false; pointer.damage = null;
     curRef.current = null; liveRef.current = null; marqRef.current = null; ptsRef.current = [];
   };
 
@@ -165,11 +169,13 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     }
     drawing.current = true;
     if (tool === 'eraser') { liveRef.current = erase(objects, x, y); setLive(liveRef.current); }
-    else if (tool === 'pen' || tool === 'marker') {
-      curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool, color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y] };
+    else if (isInk) {
+      if (tool === 'magic') onInkStart?.();
+      curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool === 'marker' ? 'marker' : 'pen', color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y] };
       ptsRef.current = [x, y]; rawRef.current = { x, y };
       lineRef.current = new Konva.Line({ points: [x, y, x + 0.01, y], stroke: cfg.color, strokeWidth: cfg.width, opacity: cfg.opacity, tension: 0.4, lineCap: 'round', lineJoin: 'round', perfectDrawEnabled: false, listening: false });
-      liveLayerRef.current?.add(lineRef.current); liveLayerRef.current?.batchDraw();
+      liveLayerRef.current?.add(lineRef.current);
+      pointer.stroking = true; prevTip.current = null; drawTip();
     } else if (tool === 'shape') {
       curRef.current = { ...baseObj(x, y), type: 'shape', shape: cfg.shape, dx: 0, dy: 0, color: cfg.color, width: cfg.width, fill: cfg.fill, sides: cfg.sides };
       setCur(curRef.current);
@@ -204,7 +210,23 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     const r = box.current!.getBoundingClientRect();
     const list = pe.getCoalescedEvents?.() ?? [];
     for (const c of list.length ? list : [pe]) { const w = toWorld({ x: c.clientX - r.left, y: c.clientY - r.top }); addPoint(w.x, clampY(w.y)); }
-    lineRef.current?.points(ptsRef.current); // همان آرایه؛ بدون کپی در هر حرکت
+    drawTip();
+  };
+
+  /** خط تا خودِ اشاره‌گر کشیده می‌شود (صاف‌کننده باعث عقب‌ماندن نوک نشود) */
+  const prevTip = useRef<P2 | null>(null);
+  const drawTip = () => {
+    const pts = ptsRef.current, tip = rawRef.current, line = lineRef.current;
+    if (!line || !tip) return;
+    line.points(pts.concat(tip.x, tip.y));
+    // ناحیهٔ تغییرکرده (پیکسل صفحه) برای ضبط
+    const v = viewRef.current, m = (line.strokeWidth() * v.scale) / 2 + 6;
+    const near = pts.slice(-8).concat(tip.x, tip.y, prevTip.current?.x ?? tip.x, prevTip.current?.y ?? tip.y);
+    for (let i = 0; i < near.length; i += 2) {
+      const x = near[i] * v.scale + v.x, y = near[i + 1] * v.scale + v.y;
+      pointer.damage = union(pointer.damage, { x0: x - m, y0: y - m, x1: x + m, y1: y + m });
+    }
+    prevTip.current = tip;
     liveLayerRef.current?.batchDraw();
   };
 
@@ -222,7 +244,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       }
     }
     if (!drawing.current) return;
-    if (tool === 'pen' || tool === 'marker') stroke(pe);
+    if (isInk) stroke(pe);
     else track();
   };
 
@@ -255,18 +277,21 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     } else if (tool === 'text') {
       const { x, y } = start.current;
       setEditing({ kind: 'text', isNew: true, obj: { ...baseObj(x, y), type: 'text', text: '', fontSize: cfg.fontSize, family: cfg.family, bold: cfg.bold, italic: cfg.italic, color: cfg.color } });
-    } else if (tool === 'pen' || tool === 'marker') {
+    } else if (isInk) {
       const c = curRef.current, pts = ptsRef.current;
       lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
-      curRef.current = null; ptsRef.current = [];
+      curRef.current = null; ptsRef.current = []; pointer.stroking = false; pointer.damage = null;
       // نقطهٔ پایان دقیقاً زیر اشاره‌گر
       const last = rawRef.current;
       if (last && pts.length >= 2 && Math.hypot(last.x - pts[pts.length - 2], last.y - pts[pts.length - 1]) > 0.3) pts.push(last.x, last.y);
       if (c?.type !== 'stroke' || pts.length < 2) return;
-      const r = pts.length > 2 ? refine(pts, c.kind === 'pen' && straighten) : null;
+      const r = pts.length > 2 ? refine(pts, tool === 'pen' && straighten) : null;
       if (r && r.type !== 'stroke')
         onCommit([...objects, { ...baseObj(r.x, r.y), type: 'shape', shape: r.type === 'line' ? 'line' : 'ellipse', dx: r.dx, dy: r.dy, color: c.color, width: c.width, fill: false, sides: 5 }]);
-      else onCommit([...objects, { ...c, points: r ? r.points : [pts[0], pts[1], pts[0] + 0.01, pts[1]] }]);
+      else {
+        onCommit([...objects, { ...c, points: r ? r.points : [pts[0], pts[1], pts[0] + 0.01, pts[1]] }]);
+        if (tool === 'magic') onInk?.(pageId, c.id);
+      }
     } else if (tool === 'shape') {
       const c = curRef.current;
       if (c?.type === 'shape' && Math.hypot(c.dx, c.dy) > 4) onCommit([...objects, c]);
@@ -457,7 +482,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
             );
           })}
         </Layer>
-        <Layer ref={liveLayerRef} listening={false} />
+        <Layer ref={liveLayerRef} name="live" listening={false} />
         <Layer name="ui">
           {tool === 'select' && (
             <Transformer
