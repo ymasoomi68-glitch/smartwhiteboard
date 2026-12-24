@@ -21,7 +21,7 @@ export default function OptionsBar({ tool, cfg, setCfg, straighten, setStraighte
   if (tool === 'select' || tool === 'hand') return null;
   const colorful = tool !== 'eraser';
   return (
-    <div role="toolbar" aria-label="گزینه‌های ابزار"
+    <div role="toolbar" aria-label="گزینه‌های ابزار" data-keep-editing tabIndex={-1}
       className="absolute left-1/2 top-2 z-10 flex max-w-[96%] -translate-x-1/2 items-center gap-3 overflow-x-auto rounded-xl bg-slate9 px-3 py-2 text-white shadow-lg">
       {tool === 'shape' && (
         <div className="flex shrink-0 gap-1">

@@ -152,6 +152,10 @@ export default function RecordingPanel({ store: recStore, rec, version, focusId,
           {cfg.mode === 'board' && (
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.cursor} onChange={(e) => set({ cursor: e.target.checked })} />نمایش مکان‌نما (مداد) در ویدئو</label>
           )}
+          {cfg.mode === 'board' && (
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={cfg.light} onChange={(e) => set({ light: e.target.checked })} />
+              <span>حالت سبک<span className="block text-xs text-slate-500">فقط اگر قلم هنگام ضبط کند می‌شود روشن کنید.</span></span></label>
+          )}
 
           <details className="rounded-lg border border-slate-200 p-2 text-sm">
             <summary className="cursor-pointer">تنظیمات پیشرفته (نرخ بیت)</summary>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
+import type { TextStyle } from './components/canvas/Board';
 import Board from './components/canvas/Board';
 import Toolbar from './components/toolbar/Toolbar';
 import TopBar from './components/toolbar/TopBar';
@@ -50,6 +51,7 @@ export default function App() {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [tool, setTool] = useState<Tool>('pen');
   const [cfgs, setCfgs] = useState(DEFAULT_CFG);
+  const [textStyle, setTextStyle] = useState<TextStyle | null>(null); // سبک متنِ در حال ویرایش
   const [views, setViews] = useState<Record<string, View>>({});
   const [sel, setSel] = useState<string[]>([]);
   // اصلاح خودکار خط: پیش‌فرض خاموش و ماندگار (روی همین دستگاه به یاد سپرده می‌شود)
@@ -437,9 +439,14 @@ export default function App() {
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-hidden">
           <Board
             key={viewKey} pageId={page.id} slots={slots} activate={(i) => setDoc((d) => d && { ...d, current: i })} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} straighten={straighten} view={view} setView={setView}
-            onCommit={commit} onInkStart={magic.hold} onInk={magic.add} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
+            onCommit={commit} onInkStart={magic.hold} onInk={magic.add} textStyle={textStyle} onTextStyle={setTextStyle} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
           />
-          <OptionsBar onTrain={magic.train} tool={tool} cfg={cfgs[tool]} straighten={straighten} setStraighten={setStraighten} setCfg={(c) => setCfgs((s) => ({ ...s, [tool]: { ...s[tool], ...c } }))} />
+          <OptionsBar onTrain={magic.train} tool={textStyle ? 'text' : tool} cfg={textStyle ? { ...cfgs.text, ...textStyle } : cfgs[tool]} straighten={straighten} setStraighten={setStraighten}
+            setCfg={(c) => {
+              if (textStyle) setTextStyle({ ...textStyle, ...(c as Partial<TextStyle>) });
+              const k: Tool = textStyle ? 'text' : tool;
+              setCfgs((s) => ({ ...s, [k]: { ...s[k], ...c } }));
+            }} />
           {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
           {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={goPage} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {panel === 'settings' && projectId && <SettingsPanel currentId={projectId} version={projVer} onClose={() => setPanel(null)} onSwitch={switchProject} onNew={newProject} onRename={renameProj} onDelete={deleteProj} onRestored={restored} onWipe={wipe} />}

@@ -9,7 +9,7 @@ import type { Doc } from '../../types';
    همهٔ مقدارها فقط «داده» هستند و هیچ‌چیز اجرا نمی‌شود. */
 const MAGIC = 'SMARTWB1';
 export const BACKUP_EXT = 'swb';
-const SETTINGS_KEYS = ['rec-settings', 'shad-options', 'tool-cfgs', 'magic-samples'] as const;
+const SETTINGS_KEYS = ['rec-settings', 'shad-options', 'tool-cfgs', 'magic-samples-v2'] as const;
 
 interface PdfEntry { id: string; name: string; offset: number; size: number }
 interface RecEntry { meta: RecMeta; offset: number; size: number }

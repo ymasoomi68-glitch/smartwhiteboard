@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildTemplates, compose, recognize, type Samples, type Stroke } from '../src/features/magic-pen/recognize';
+import { buildTemplates, compose, DIGITS, recognize, type Samples, type Stroke } from '../src/features/magic-pen/recognize';
 import { localizeDigits, textDir } from '../src/utils/text';
 
 // شکل‌های ساده‌شدهٔ رقم‌ها در کادر ۶۰×۱۰۰ (فقط برای آزمون موتور تشخیص)
@@ -23,7 +23,7 @@ const write = (p: number[], x = 0, y = 0, k = 1): Stroke => {
   out.push(x + k * p[p.length - 2], y + k * p[p.length - 1]);
   return out;
 };
-const samples: Samples = Object.fromEntries(Object.entries(D).map(([d, p]) => [d, [1, 2, 3].map(() => [write(p)])]));
+const samples: Samples = Object.fromEntries(Object.entries(D).map(([d, p]) => [d, [1, 2, 3, 4, 5].map(() => [write(p)])]));
 const T = buildTemplates(samples);
 const read = (s: Stroke[]) => recognize(s, T).map((l) => compose(l.map((g) => g.label)));
 
@@ -36,13 +36,9 @@ describe('قلم جادویی', () => {
   test('عدد چندرقمی و نقطه به‌عنوان صفر', () => {
     expect(read([write(D['۲'], 0), write(D['۵'], 90), write([0, 0, 3, 3], 190, 50)])).toEqual(['۲۵۰']);
   });
-  test('عبارت ریاضی با علامت‌ها', () => {
-    const s = [write(D['۷'], 0), write([0, 50, 60, 50], 90), write([30, 20, 30, 80], 90), write(D['۸'], 180), write([0, 40, 60, 40], 270), write([0, 65, 60, 65], 270), write(D['۱'], 360), write(D['۵'], 450)];
-    expect(read(s)).toEqual(['۷ + ۸ = ۱۵']);
-  });
-  test('ضرب، تقسیم، منها', () => {
-    expect(read([write(D['۶'], 0), write([0, 20, 60, 80], 90), write([60, 20, 0, 80], 90), write(D['۲'], 180)])).toEqual(['۶ × ۲']);
-    expect(read([write(D['۸'], 0), write([28, 25, 31, 28], 90), write([0, 50, 60, 50], 90), write([28, 72, 31, 75], 90), write(D['۲'], 180), write([0, 50, 50, 50], 270), write(D['۱'], 360)])).toEqual(['۸ ÷ ۲ − ۱']);
+  test('فقط رقم تشخیص داده می‌شود (علامت ریاضی نه)', () => {
+    const got = read([write(D['۱'], 0), write([0, 50, 60, 50], 90), write([30, 20, 30, 80], 90)]).join('');
+    expect([...got].every((c) => DIGITS.includes(c))).toBe(true);
   });
   test('دو سطر جدا', () => { expect(read([write(D['۳'], 0, 0), write(D['۴'], 0, 220)])).toEqual(['۳', '۴']); });
   test('عبارت تبدیل‌شده چپ‌به‌راست و با رقم فارسی می‌ماند', () => {

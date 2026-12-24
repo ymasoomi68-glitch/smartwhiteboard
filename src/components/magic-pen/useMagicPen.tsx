@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { kvGet, kvSet } from '../../services/storage/db';
-import { buildTemplates, compose, DIGITS, ltr, recognize, type Glyph, type Samples } from '../../features/magic-pen/recognize';
+import { buildTemplates, compose, DIGITS, ltr, recognize, type Glyph, type Samples, type Stroke } from '../../features/magic-pen/recognize';
 import type { Doc, Obj, TextObj } from '../../types';
 import { baseObj } from '../../utils';
-import MagicTrainer from './MagicTrainer';
+import MagicTrainer, { addSample } from './MagicTrainer';
 
-export const MAGIC_KEY = 'magic-samples';
+export const MAGIC_KEY = 'magic-samples-v2';
 const WAIT = 1200; // مکث پیش از تبدیل (میلی‌ثانیه)
-interface Review { pageId: string; ids: string[]; lines: Glyph[][] }
+interface Review { pageId: string; ids: string[]; lines: Glyph[][]; strokes: Stroke[]; fixed: string[] }
 interface Opts {
   active: boolean; getDoc: () => Doc | null; getScale: (pageId: string) => number;
   /** جایگزینی اشیا در یک صفحه با ثبت در تاریخچهٔ «بازگشت» */
@@ -56,7 +56,7 @@ export function useMagicPen(o: Opts) {
     const lines = recognize(strokes, buildTemplates(live.current.samples));
     const ids = objs.map((q) => q.id);
     if (lines.every((l) => l.every((g) => g.sure))) apply(p.pageId, ids, lines);
-    else setReview({ pageId: p.pageId, ids, lines });
+    else setReview({ pageId: p.pageId, ids, lines, strokes, fixed: [] });
   };
   const runRef = useRef(run); runRef.current = run;
   const hold = () => window.clearTimeout(timer.current);
@@ -73,25 +73,33 @@ export function useMagicPen(o: Opts) {
 
   const save = (s: Samples) => { setSamples(s); kvSet(MAGIC_KEY, s).catch(() => undefined); };
   const pick = (li: number, gi: number, label: string) =>
-    setReview((r) => r && { ...r, lines: r.lines.map((l, i) => (i !== li ? l : l.map((g, j) => (j === gi ? { ...g, label } : g)))) });
+    setReview((r) => r && { ...r, fixed: [...r.fixed, `${li}:${gi}`], lines: r.lines.map((l, i) => (i !== li ? l : l.map((g, j) => (j === gi ? { ...g, label } : g)))) });
+  /** تبدیل با تأیید کاربر؛ هر رقمی که اصلاح شده به‌عنوان نمونهٔ تازه یاد گرفته می‌شود */
+  const accept = (r: Review) => {
+    let next = live.current.samples;
+    r.lines.forEach((l, li) => l.forEach((g, gi) => { if (r.fixed.includes(`${li}:${gi}`)) next = addSample(next, g.label, g.ids.map((i) => r.strokes[i])); }));
+    if (next !== live.current.samples) save(next);
+    apply(r.pageId, r.ids, r.lines);
+    setReview(null);
+  };
 
   const ui = (
     <>
       {training && <MagicTrainer samples={samples} onSave={save} onClose={() => setTraining(false)} />}
       {review && (
         <div role="dialog" aria-label="بررسی تشخیص" className="absolute bottom-3 left-1/2 z-30 flex max-w-[96%] -translate-x-1/2 flex-col items-center gap-2 rounded-2xl bg-white p-3 text-sm shadow-2xl ring-1 ring-slate-200">
-          <span>مطمئن نیستم؛ نویسهٔ درست را انتخاب کنید:</span>
+          <span>مطمئن نیستم؛ رقم درست را انتخاب کنید:</span>
           {review.lines.map((l, li) => (
             <div key={li} className="flex gap-1" dir="ltr">
               {l.map((g, gi) => g.sure ? <b key={gi} className="px-1 text-2xl">{g.label}</b> : (
-                <select key={gi} aria-label="نویسه" value={g.label} onChange={(e) => pick(li, gi, e.target.value)} className="rounded-md border border-amber-400 bg-amber-50 px-1 text-2xl">
+                <select key={gi} aria-label="رقم" value={g.label} onChange={(e) => pick(li, gi, e.target.value)} className="rounded-md border border-amber-400 bg-amber-50 px-1 text-2xl">
                   {[...new Set([g.label, ...g.choices, ...DIGITS])].map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               ))}
             </div>
           ))}
           <div className="flex gap-2">
-            <button onClick={() => { apply(review.pageId, review.ids, review.lines); setReview(null); }} className="rounded-lg bg-accent px-4 py-1.5 font-bold text-white">تبدیل کن</button>
+            <button onClick={() => accept(review)} className="rounded-lg bg-accent px-4 py-1.5 font-bold text-white">تبدیل کن</button>
             <button onClick={() => setReview(null)} className="rounded-lg border border-slate-300 px-4 py-1.5">دست‌خط بماند</button>
           </div>
         </div>

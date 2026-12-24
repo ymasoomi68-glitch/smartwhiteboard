@@ -24,7 +24,19 @@ export default function TextEditor(p: Props) {
   const done = useRef(false);
   const [v, setV] = useState(p.value);
   useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
-  const finish = (val: string) => { if (!done.current) { done.current = true; p.onDone(val); } };
+  // همیشه آخرین متن و آخرین سبک (شنونده‌های سند یک بار بسته می‌شوند)
+  const latest = useRef({ v, onDone: p.onDone }); latest.current = { v, onDone: p.onDone };
+  const finish = () => { if (!done.current) { done.current = true; latest.current.onDone(latest.current.v); } };
+  // کار با نوار گزینه‌ها (فونت، اندازه، رنگ) ویرایش را نمی‌بندد؛ بعدش مکان‌نما به متن برمی‌گردد
+  useEffect(() => {
+    const inBar = (t: EventTarget | null) => t instanceof Element && !!t.closest('[data-keep-editing]');
+    const back = () => setTimeout(() => { if (!done.current) ref.current?.focus(); }, 0);
+    const down = (e: PointerEvent) => { if (e.target !== ref.current && !inBar(e.target)) finish(); };
+    const up = (e: PointerEvent) => { const t = e.target as Element; if (inBar(t) && !t.closest('select, input[type=color]')) back(); };
+    const change = (e: Event) => { if (inBar(e.target) && (e.target as Element).closest('select, input[type=color]')) back(); };
+    document.addEventListener('pointerdown', down, true); document.addEventListener('pointerup', up, true); document.addEventListener('change', change, true);
+    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('change', change, true); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const dir = textDir(v);
   const free = p.width === undefined;
   const width = free ? Math.max(160, measureText(v, p.fontSize, p.family, p.bold, p.italic) + 8) : p.width;
@@ -37,9 +49,9 @@ export default function TextEditor(p: Props) {
         if (next !== el.value) { el.value = next; el.setSelectionRange(a, b); }
         setV(next);
       }}
-      onBlur={() => finish(v)}
+      onBlur={(e) => { if (!(e.relatedTarget as Element | null)?.closest('[data-keep-editing]')) finish(); }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' || (p.single && e.key === 'Enter') || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); finish(v); }
+        if (e.key === 'Escape' || (p.single && e.key === 'Enter') || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); finish(); }
       }}
       style={{
         position: 'absolute', left: free && dir === 'rtl' && p.right !== undefined ? p.right - width! : p.left, top: p.top, width,

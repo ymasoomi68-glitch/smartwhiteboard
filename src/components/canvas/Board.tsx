@@ -22,17 +22,21 @@ interface Props {
   setView: (v: View, rebase?: boolean) => void; onCommit: (o: Obj[]) => void;
   /** قلم جادویی: شروع خط و پایان خط */
   onInkStart?: () => void; onInk?: (pageId: string, id: string) => void;
+  /** سبک متنِ در حال نوشتن (از نوار گزینه‌ها) و اعلام شروع/پایان ویرایش */
+  textStyle: TextStyle | null; onTextStyle: (s: TextStyle | null) => void;
   /** همهٔ صفحه‌های کتاب جاری (برای اسکرول پیوسته) و صفحهٔ جاری */
   slots?: Slot[]; pageId: string; activate: (index: number) => void;
   sel: string[]; setSel: (s: string[]) => void; stageRef: RefObject<Konva.Stage>; pdf?: PdfRef;
 }
+export type TextStyle = Pick<TextObj, 'fontSize' | 'family' | 'bold' | 'italic' | 'color'>;
+const styleOf = ({ fontSize, family, bold, italic, color }: TextStyle): TextStyle => ({ fontSize, family, bold, italic, color });
 type Editing = { kind: 'text'; obj: TextObj; isNew?: boolean } | { kind: 'cell'; obj: TableObj; r: number; c: number };
 
 const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
 const LINE_PX = 33; // تبدیل deltaMode=خط به پیکسل
 type P2 = { x: number; y: number };
 
-export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf, slots, pageId, activate, onInkStart, onInk }: Props) {
+export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf, slots, pageId, activate, onInkStart, onInk, textStyle, onTextStyle }: Props) {
   const isInk = tool === 'pen' || tool === 'magic' || tool === 'marker';
   const box = useRef<HTMLDivElement>(null);
   const layerRef = useRef<Konva.Layer>(null);
@@ -115,6 +119,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
 
   const down = (e: Konva.KonvaEventObject<PointerEvent>) => {
     const pe = e.evt;
+    dragStart.current = [];
     mouseRef.current = pe.pointerType === 'mouse';
     // لمس/قلم/کلیک روی صفحهٔ دیگرِ کتاب: اول همان صفحه جاری می‌شود، بعد همین رویداد ادامه پیدا می‌کند
     if (mine && slots && tool !== 'hand' && !drawing.current && pointers.current.size === 0 && !(pe.pointerType === 'mouse' && pe.button !== 0) && !e.target.findAncestor('Transformer', true)) {
@@ -149,7 +154,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     if (e.target.findAncestor('Transformer', true)) return; // کلیک روی دستگیره‌های تغییر اندازه/چرخش
     if (tool === 'text') {
       const tn = e.target.findAncestor('.obj', true), to = tn && objects.find((q) => q.id === tn.id());
-      if (to?.type === 'text' && !to.locked) { pe.preventDefault(); setEditing({ kind: 'text', obj: to }); return; }
+      if (to?.type === 'text' && !to.locked) { pe.preventDefault(); setEditing({ kind: 'text', obj: to }); onTextStyle(styleOf(to)); return; }
     }
     if (tool === 'select') {
       const n = e.target.findAncestor('.obj', true);
@@ -276,7 +281,9 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       liveRef.current = null; setLive(null);
     } else if (tool === 'text') {
       const { x, y } = start.current;
-      setEditing({ kind: 'text', isNew: true, obj: { ...baseObj(x, y), type: 'text', text: '', fontSize: cfg.fontSize, family: cfg.family, bold: cfg.bold, italic: cfg.italic, color: cfg.color } });
+      const obj: TextObj = { ...baseObj(x, y), type: 'text', text: '', ...styleOf(cfg) };
+      setEditing({ kind: 'text', isNew: true, obj });
+      onTextStyle(styleOf(obj));
     } else if (isInk) {
       const c = curRef.current, pts = ptsRef.current;
       lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
@@ -327,7 +334,9 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   };
 
   // جابه‌جایی گروهی
+  // Transformer خودش همهٔ اشیای انتخاب‌شده را با هم می‌کشد؛ اینجا فقط آن‌هایی جابه‌جا می‌شوند که به آن وصل نیستند
   const dstart = (o: Obj) => {
+    if (dragStart.current.length) return; // رویداد بقیهٔ اعضای همان گروه
     const ids = sel.includes(o.id) ? sel : [o.id];
     dragStart.current = [];
     for (const id of ids) {
@@ -337,7 +346,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   };
   const dmove = (o: Obj, e: Konva.KonvaEventObject<DragEvent>) => {
     const b = dragStart.current.find((s) => s.id === o.id);
-    if (!b) return;
+    if (!b || trRef.current?.nodes().includes(e.target)) return;
     const dx = e.target.x() - b.x, dy = e.target.y() - b.y;
     for (const s of dragStart.current) if (s.id !== o.id) layerRef.current?.findOne('#' + s.id)?.position({ x: s.x + dx, y: s.y + dy });
   };
@@ -350,7 +359,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
 
   const dbl = (o: Obj) => {
     if (tool !== 'select' || o.locked) return;
-    if (o.type === 'text') setEditing({ kind: 'text', obj: o });
+    if (o.type === 'text') { setEditing({ kind: 'text', obj: o }); onTextStyle(styleOf(o)); }
     else if (o.type === 'table') {
       const n = layerRef.current?.findOne('#' + o.id), sp = stageRef.current?.getPointerPosition();
       if (!n || !sp) return;
@@ -366,18 +375,20 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     setEditing(null);
     if (!e) return;
     if (e.kind === 'text') {
-      const t = e.obj;
+      const old = e.obj, t: TextObj = { ...old, ...textStyle };
+      const restyled = !!textStyle && (Object.keys(textStyle) as (keyof TextStyle)[]).some((k) => textStyle[k] !== old[k]);
+      onTextStyle(null);
       // متن فارسی: لبهٔ راست ثابت می‌ماند (همان‌جایی که کلیک شده)
       const place = (): TextObj => {
-        const measure = (s: string) => measureText(s, t.fontSize, t.family, t.bold, t.italic);
-        const oldW = e.isNew ? 0 : t.w ?? measure(t.text);
+        const measure = (s: string, f: TextObj = t) => measureText(s, f.fontSize, f.family, f.bold, f.italic);
+        const oldW = e.isNew ? 0 : old.w ?? measure(old.text, old);
         if (textDir(val) !== 'rtl') return { ...t, text: val, w: undefined, align: undefined };
         const w = measure(val), dx = (oldW - w) * t.scaleX, a = (t.rotation * Math.PI) / 180;
         return { ...t, text: val, w, align: 'right', x: t.x + dx * Math.cos(a), y: t.y + dx * Math.sin(a) };
       };
       if (e.isNew) { if (val.trim()) onCommit([...objects, place()]); }
       else if (!val.trim()) onCommit(objects.filter((o) => o.id !== t.id));
-      else if (val !== t.text) onCommit(objects.map((o) => (o.id === t.id ? place() : o)));
+      else if (val !== old.text || restyled) onCommit(objects.map((o) => (o.id === t.id ? place() : o)));
     } else if (val !== e.obj.cells[e.r][e.c]) {
       const cells = e.obj.cells.map((row) => [...row]);
       cells[e.r][e.c] = val;
@@ -391,9 +402,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     const m = node?.getAbsoluteTransform().getMatrix();
     const s = m ? Math.hypot(m[0], m[1]) : view.scale;
     if (editing.kind === 'text') {
-      const o = editing.obj;
+      const o: TextObj = { ...editing.obj, ...textStyle };
       const left = m ? m[4] : view.x + o.x * view.scale;
-      const right = left + (editing.isNew ? 0 : (o.w ?? measureText(o.text, o.fontSize, o.family, o.bold, o.italic)) * s);
+      const was = editing.obj; // لبهٔ راست از اندازهٔ قبلی متن
+      const right = left + (editing.isNew ? 0 : (was.w ?? measureText(was.text, was.fontSize, was.family, was.bold, was.italic)) * s);
       return (
         <TextEditor
           key={o.id} left={left} right={right} top={m ? m[5] : view.y + o.y * view.scale}
@@ -412,6 +424,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     );
   };
 
+  useEffect(() => () => onTextStyle(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   // کنترل‌کننده‌های پایدار تا ObjectNode با هر رندر Board دوباره رسم نشود
   downRef.current = (e) => {
     switching.current = false;

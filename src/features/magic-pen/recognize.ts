@@ -1,17 +1,19 @@
 /**
- * تشخیص رقم فارسی و علامت ریاضی از دست‌خط؛ کاملاً روی دستگاه.
- * روش: مقایسهٔ «ابر نقطه‌ها» با نمونه‌های خود کاربر (و شکل‌های پیش‌فرض علامت‌ها).
+ * تشخیص رقم‌های فارسی از دست‌خط؛ کاملاً روی دستگاه، با نمونه‌های خود کاربر.
+ * سه معیار با هم: شکل کلی (ابر نقطه‌ها)، مسیر و جهت قلم (DTW) و نقشهٔ راستای خط‌ها.
  */
 export type Stroke = number[]; // [x0,y0,x1,y1,…]
 export const DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-export const SYMBOLS = ['+', '−', '×', '÷', '=', '<', '>', '(', ')', '/'];
 export type Samples = Record<string, Stroke[][]>;
+export const PER_DIGIT = 5;
+/** با یادگیری از اصلاح‌ها، حداکثر این تعداد نمونه برای هر رقم نگه داشته می‌شود */
+export const MAX_SAMPLES = 9;
 
-const N = 48;
+const N = 48, G = 6, DIRS = 4, BAND = 8;
 interface Box { x0: number; y0: number; x1: number; y1: number }
-export interface Shape { pts: [number, number][]; asp: number; strokes: number }
-export interface Template extends Shape { label: string; own: boolean }
-
+type Pt = [number, number];
+export interface Shape { pts: Pt[]; seq: Pt[]; map: number[]; asp: number }
+export interface Template extends Shape { label: string }
 export function boxOf(strokes: Stroke[]): Box {
   const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   for (const s of strokes) for (let i = 0; i < s.length; i += 2) {
@@ -19,33 +21,77 @@ export function boxOf(strokes: Stroke[]): Box {
   }
   return b;
 }
-const lengthOf = (s: Stroke) => { let l = 0; for (let i = 2; i < s.length; i += 2) l += Math.hypot(s[i] - s[i - 2], s[i + 1] - s[i - 1]); return l; };
 
-/** N نقطه با فاصلهٔ مساوی روی همهٔ خط‌ها، با مرکز و مقیاس یکسان */
-export function shapeOf(strokes: Stroke[]): Shape {
-  const total = strokes.reduce((a, s) => a + lengthOf(s), 0);
-  const pts: [number, number][] = [];
-  if (total === 0) for (let i = 0; i < N; i++) pts.push([strokes[0]?.[0] ?? 0, strokes[0]?.[1] ?? 0]);
-  else {
-    const step = total / (N - 1);
-    let walked = 0, next = 0;
-    for (const s of strokes) {
-      for (let i = 2; i < s.length; i += 2) {
-        const ax = s[i - 2], ay = s[i - 1], d = Math.hypot(s[i] - ax, s[i + 1] - ay);
-        while (next <= walked + d + 1e-9 && pts.length < N) {
-          const t = d === 0 ? 0 : (next - walked) / d;
-          pts.push([ax + (s[i] - ax) * t, ay + (s[i + 1] - ay) * t]);
-          next += step;
-        }
-        walked += d;
-      }
+/** فاصلهٔ نقطه‌ها یکنواخت و لرزش دست گرفته می‌شود؛ برای نمونه و نوشتهٔ روی تخته یکسان */
+function clean(s: Stroke, step: number): Pt[] {
+  const out: Pt[] = [[s[0], s[1]]];
+  let need = step;
+  for (let i = 2; i < s.length; i += 2) {
+    let ax = s[i - 2], ay = s[i - 1], d = Math.hypot(s[i] - ax, s[i + 1] - ay);
+    while (d >= need) {
+      ax += ((s[i] - ax) * need) / d; ay += ((s[i + 1] - ay) * need) / d;
+      out.push([ax, ay]); d -= need; need = step;
     }
-    const last = strokes[strokes.length - 1];
-    while (pts.length < N) pts.push([last[last.length - 2], last[last.length - 1]]);
+    need -= d;
   }
+  if (s.length > 2) out.push([s[s.length - 2], s[s.length - 1]]);
+  for (let k = 0; k < 2; k++) {
+    let prev = out[0];
+    for (let i = 1; i < out.length - 1; i++) {
+      const p = out[i];
+      out[i] = [(prev[0] + 2 * p[0] + out[i + 1][0]) / 4, (prev[1] + 2 * p[1] + out[i + 1][1]) / 4];
+      prev = p;
+    }
+  }
+  return out;
+}
+
+/** N نقطه با فاصلهٔ مساوی روی همهٔ خط‌ها (به ترتیب نوشتن) */
+function resample(lines: Pt[][]): Pt[] {
+  let total = 0;
+  for (const l of lines) for (let i = 1; i < l.length; i++) total += Math.hypot(l[i][0] - l[i - 1][0], l[i][1] - l[i - 1][1]);
+  const pts: Pt[] = [];
+  const step = total / (N - 1);
+  let walked = 0, next = 0;
+  if (total > 0) for (const l of lines) for (let i = 1; i < l.length; i++) {
+    const [ax, ay] = l[i - 1], d = Math.hypot(l[i][0] - ax, l[i][1] - ay);
+    while (next <= walked + d + 1e-9 && pts.length < N) {
+      const t = d === 0 ? 0 : (next - walked) / d;
+      pts.push([ax + (l[i][0] - ax) * t, ay + (l[i][1] - ay) * t]);
+      next += step;
+    }
+    walked += d;
+  }
+  const last = lines[lines.length - 1];
+  while (pts.length < N) pts.push(last[last.length - 1]);
+  return pts;
+}
+
+export function shapeOf(strokes: Stroke[]): Shape {
   const b = boxOf(strokes), w = b.x1 - b.x0, h = b.y1 - b.y0, m = Math.max(w, h) || 1;
-  const cx = pts.reduce((a, p) => a + p[0], 0) / N, cy = pts.reduce((a, p) => a + p[1], 0) / N;
-  return { pts: pts.map(([x, y]) => [(x - cx) / m, (y - cy) / m]), asp: h / (w + h || 1), strokes: strokes.length };
+  const lines = strokes.map((s) => clean(s, m / 40));
+  const raw = resample(lines);
+  const cx = raw.reduce((a, p) => a + p[0], 0) / N, cy = raw.reduce((a, p) => a + p[1], 0) / N;
+  const mx = (b.x0 + b.x1) / 2, my = (b.y0 + b.y1) / 2;
+
+  const map = new Array(G * G * DIRS).fill(0);
+  for (const l of lines) for (let i = 1; i < l.length; i++) {
+    const dx = l[i][0] - l[i - 1][0], dy = l[i][1] - l[i - 1][1], len = Math.hypot(dx, dy);
+    if (!len) continue;
+    // راستای خط (بدون توجه به جهت حرکت) و جای آن در کادر، با پخش نرم بین خانه‌های همسایه
+    const a = ((Math.atan2(dy, dx) + Math.PI) % Math.PI) / (Math.PI / DIRS);
+    const gx = (((l[i][0] + l[i - 1][0]) / 2 - mx) / m + 0.5) * (G - 1), gy = (((l[i][1] + l[i - 1][1]) / 2 - my) / m + 0.5) * (G - 1);
+    for (const [ix, wx] of [[Math.floor(gx), 1 - (gx % 1)], [Math.floor(gx) + 1, gx % 1]]) for (const [iy, wy] of [[Math.floor(gy), 1 - (gy % 1)], [Math.floor(gy) + 1, gy % 1]]) for (const [id, wd] of [[Math.floor(a) % DIRS, 1 - (a % 1)], [(Math.floor(a) + 1) % DIRS, a % 1]]) {
+      if (ix >= 0 && ix < G && iy >= 0 && iy < G) map[(iy * G + ix) * DIRS + id] += len * wx * wy * wd;
+    }
+  }
+  const norm = Math.hypot(...map) || 1;
+
+  return {
+    pts: raw.map(([x, y]) => [(x - cx) / m, (y - cy) / m]),
+    seq: raw.map(([x, y]) => [(x - mx) / m, (y - my) / m]),
+    map: map.map((v) => v / norm), asp: h / (w + h || 1),
+  };
 }
 
 function cloud(a: Shape['pts'], b: Shape['pts']) {
@@ -64,55 +110,55 @@ function cloud(a: Shape['pts'], b: Shape['pts']) {
   }
   return sum / wsum;
 }
-export const distance = (a: Shape, b: Shape) => (cloud(a.pts, b.pts) + cloud(b.pts, a.pts)) / 2 + 0.3 * Math.abs(a.asp - b.asp);
+/** مقایسهٔ مسیر قلم به ترتیب نوشتن (با کمی کشسانی در سرعت) */
+function path(a: Pt[], b: Pt[]) {
+  let prev = new Array<number>(N + 1).fill(Infinity);
+  prev[0] = 0;
+  for (let i = 1; i <= N; i++) {
+    const row = new Array<number>(N + 1).fill(Infinity);
+    for (let j = Math.max(1, i - BAND); j <= Math.min(N, i + BAND); j++)
+      row[j] = Math.hypot(a[i - 1][0] - b[j - 1][0], a[i - 1][1] - b[j - 1][1]) + Math.min(prev[j], row[j - 1], prev[j - 1]);
+    prev = row;
+  }
+  return prev[N] / N;
+}
 
-// شکل‌های پیش‌فرض علامت‌ها (بدون آموزش هم کار کنند)
-const arc = (cx: number, from: number, to: number) => Array.from({ length: 13 }, (_, i) => { const t = from + ((to - from) * i) / 12; return [cx + 30 * Math.cos(t), 50 + 50 * Math.sin(t)]; }).flat();
-const BUILTIN: Record<string, Stroke[][]> = {
-  '+': [[[0, 50, 100, 50], [50, 0, 50, 100]]],
-  '×': [[[0, 0, 100, 100], [100, 0, 0, 100]]],
-  '<': [[[80, 0, 0, 50, 80, 100]]],
-  '>': [[[0, 0, 80, 50, 0, 100]]],
-  '(': [[arc(50, Math.PI * 0.65, Math.PI * 1.35)]],
-  ')': [[arc(0, -Math.PI * 0.35, Math.PI * 0.35)]],
-  '/': [[[0, 100, 55, 0]], [[0, 100, 85, 0]]],
-};
+const W = { cloud: 0.35, path: 0.4, map: 0.1, asp: 0.13 };
+export function distance(a: Shape, b: Shape) {
+  let m = 0;
+  for (let i = 0; i < a.map.length; i++) m += (a.map[i] - b.map[i]) ** 2;
+  return W.cloud * ((cloud(a.pts, b.pts) + cloud(b.pts, a.pts)) / 2) + W.path * path(a.seq, b.seq) + W.map * Math.sqrt(m) + W.asp * Math.abs(a.asp - b.asp);
+}
 
 export function buildTemplates(samples: Samples): Template[] {
   const out: Template[] = [];
-  for (const [label, list] of Object.entries(samples)) for (const s of list) if (s.length) out.push({ ...shapeOf(s), label, own: true });
-  for (const [label, list] of Object.entries(BUILTIN)) for (const s of list) out.push({ ...shapeOf(s), label, own: false });
+  for (const label of DIGITS) for (const s of samples[label] ?? []) if (s.length) out.push({ ...shapeOf(s), label });
   return out;
 }
 
 export interface Glyph { label: string; sure: boolean; choices: string[]; box: Box; ids: number[] }
 
-const isFlat = (s: Stroke) => { const b = boxOf([s]); return b.x1 - b.x0 > 8 && b.y1 - b.y0 < 0.3 * (b.x1 - b.x0); };
-
-/** یک گروه خط → یک نویسه. tall = بلندترین نویسهٔ همان سطر (برای تشخیص «۰» که نقطه است) */
+/** یک گروه خط → یک رقم. tall = بلندترین رقم همان سطر (برای تشخیص «۰» که نقطه است) */
 export function classify(strokes: Stroke[], templates: Template[], tall: number): { label: string; sure: boolean; choices: string[] } {
-  const b = boxOf(strokes), w = b.x1 - b.x0, h = b.y1 - b.y0, size = Math.max(w, h);
-  const fixed = (label: string) => ({ label, sure: true, choices: [label] });
-  const flats = strokes.filter(isFlat).length;
-  if (size <= 12 || size < 0.28 * tall) return fixed('۰');
-  if (strokes.length === 2 && flats === 2) return fixed('=');
-  if (strokes.length === 3 && flats === 1) {
-    const dots = strokes.filter((s) => !isFlat(s) && Math.max(boxOf([s]).x1 - boxOf([s]).x0, boxOf([s]).y1 - boxOf([s]).y0) < 0.45 * w);
-    if (dots.length === 2) return fixed('÷');
-  }
-  if (strokes.length === 1 && h < 0.25 * w) return fixed('−');
+  const b = boxOf(strokes), size = Math.max(b.x1 - b.x0, b.y1 - b.y0);
+  if (size <= 16 || size < 0.32 * tall) return { label: '۰', sure: true, choices: ['۰'] };
   const me = shapeOf(strokes);
-  const best = new Map<string, number>();
+  const all = new Map<string, number[]>();
   for (const t of templates) {
-    let d = distance(me, t);
-    if (!t.own && t.strokes !== me.strokes) d += 0.08;
-    if (d < (best.get(t.label) ?? Infinity)) best.set(t.label, d);
+    const list = all.get(t.label) ?? [];
+    list.push(distance(me, t));
+    all.set(t.label, list);
   }
-  const rank = [...best.entries()].sort((a, c) => a[1] - c[1]);
+  // نزدیک‌ترین نمونه مهم‌تر است، ولی سه نمونهٔ نزدیک جلوی اثر یک نمونهٔ بد را می‌گیرند
+  const rank = [...all.entries()].map(([label, ds]): [string, number] => {
+    const near = ds.sort((x, y) => x - y).slice(0, 3);
+    return [label, 0.6 * near[0] + (0.4 * near.reduce((x, y) => x + y, 0)) / near.length];
+  }).sort((x, y) => x[1] - y[1]);
   if (!rank.length) return { label: '', sure: false, choices: [] };
   const [label, d1] = rank[0], d2 = rank[1]?.[1] ?? Infinity;
-  return { label, sure: d1 < 0.2 && d2 > d1 * 1.18, choices: rank.slice(0, 4).map((r) => r[0]) };
+  return { label, sure: d1 < SURE_MAX && d2 > d1 * SURE_GAP, choices: rank.slice(0, 4).map((r) => r[0]) };
 }
+export const SURE_MAX = 0.2, SURE_GAP = 1.12;
 
 function crosses(a: Stroke, b: Stroke) {
   const side = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
@@ -151,7 +197,6 @@ export function recognize(strokes: Stroke[], templates: Template[]): Glyph[][] {
   });
 }
 
-const OPERATORS = new Set(['+', '−', '×', '÷', '=', '<', '>']);
-export const compose = (labels: string[]) => labels.map((l) => (OPERATORS.has(l) ? ` ${l} ` : l)).join('').replace(/ {2,}/g, ' ').trim();
-/** عبارت همیشه چپ‌به‌راست نمایش داده شود (وگرنه در متن راست‌چین «۱۲+۵» برعکس می‌شود) */
+export const compose = (labels: string[]) => labels.join('');
+/** عدد همیشه چپ‌به‌راست نمایش داده شود */
 export const ltr = (s: string) => `\u202D${s}\u202C`;

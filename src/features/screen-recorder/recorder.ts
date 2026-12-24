@@ -51,7 +51,7 @@ export class TeachingRecorder {
   private frameT?: number; private tickT?: number; private cdT?: number;
   private t0 = 0; private acc = 0; private silentSince = 0; private cancelled = false;
   private onVis = () => this.refreshWarnings();
-  // فقط ناحیه‌ای از ویدئو که عوض شده دوباره کشیده می‌شود (کپی کل صفحه در هر فریم قلم را کند می‌کرد)
+  // حالت عادی: هر فریم کامل کشیده می‌شود. «حالت سبک»: فقط ناحیهٔ تغییرکرده (سیستم ضعیف)
   private watched = new Set<Konva.Layer>(); private full = true; private region: Rect | null = null;
   private cursorBox: Rect | null = null; private viewKey = '';
   private onLayerDraw = (e: { currentTarget: unknown }) => {
@@ -164,7 +164,7 @@ export class TeachingRecorder {
       cursorNow = toVideo({ x0: pointer.x - m, y0: pointer.y - m, x1: pointer.x + m, y1: pointer.y + m });
     }
     let area: Rect = { x0: 0, y0: 0, x1: this.W, y1: this.H };
-    if (!this.full) {
+    if (this.cfg.light && !this.full) {
       let r: Rect | null = this.region ? toVideo(this.region) : null;
       if (this.cursorBox) r = union(r, this.cursorBox);
       if (cursorNow) r = union(r, cursorNow);

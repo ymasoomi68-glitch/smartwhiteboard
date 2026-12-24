@@ -1,20 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
-import { DIGITS, SYMBOLS, type Samples, type Stroke } from '../../features/magic-pen/recognize';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { buildTemplates, classify, DIGITS, MAX_SAMPLES, PER_DIGIT, boxOf, type Samples, type Stroke } from '../../features/magic-pen/recognize';
 import { fa } from '../../utils';
 
-export const PER_SYMBOL = 3;
 const SIZE = 280;
-const NAMES: Record<string, string> = { '+': 'جمع', '−': 'منها', '×': 'ضرب', '÷': 'تقسیم', '=': 'مساوی', '<': 'کوچک‌تر', '>': 'بزرگ‌تر', '(': 'پرانتز باز (چپ)', ')': 'پرانتز بسته (راست)', '/': 'ممیز' };
+export const addSample = (s: Samples, label: string, strokes: Stroke[]): Samples => ({ ...s, [label]: [...(s[label] ?? []), strokes].slice(-MAX_SAMPLES) });
 
-/** آموزش دست‌خط: هر رقم سه بار؛ علامت‌ها اختیاری */
+/** آموزش دست‌خط: هر رقم پنج بار، سپس آزمایش و تکمیل نمونه‌ها */
 export default function MagicTrainer({ samples, onSave, onClose }: { samples: Samples; onSave: (s: Samples) => void; onClose: () => void }) {
-  const all = [...DIGITS, ...SYMBOLS];
+  const done = (s: Samples, d: string) => (s[d]?.length ?? 0) >= PER_DIGIT;
+  const firstLeft = (s: Samples) => DIGITS.findIndex((d) => !done(s, d));
   const [data, setData] = useState<Samples>(samples);
-  const [at, setAt] = useState(() => Math.max(0, DIGITS.findIndex((d) => (samples[d]?.length ?? 0) < PER_SYMBOL)));
+  const [testing, setTesting] = useState(() => firstLeft(samples) < 0);
+  const [at, setAt] = useState(() => Math.max(0, firstLeft(samples)));
   const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [msg, setMsg] = useState('');
   const cv = useRef<HTMLCanvasElement>(null), cur = useRef<Stroke | null>(null);
-  const label = all[at], count = data[label]?.length ?? 0;
-  const digitsDone = DIGITS.every((d) => (data[d]?.length ?? 0) >= 1);
+  const label = DIGITS[at], count = data[label]?.length ?? 0;
+  const allDone = firstLeft(data) < 0;
+  const templates = useMemo(() => buildTemplates(data), [data]);
+  const guess = useMemo(() => {
+    if (!testing || !strokes.length) return '';
+    const b = boxOf(strokes);
+    return classify(strokes, templates, b.y1 - b.y0).label;
+  }, [testing, strokes, templates]);
 
   const paint = (list: Stroke[]) => {
     const c = cv.current?.getContext('2d');
@@ -29,39 +37,69 @@ export default function MagicTrainer({ samples, onSave, onClose }: { samples: Sa
   };
   useEffect(() => paint(strokes), [strokes]);
 
-  const pos = (e: React.PointerEvent) => { const r = cv.current!.getBoundingClientRect(); return [((e.clientX - r.left) * SIZE) / r.width, ((e.clientY - r.top) * SIZE) / r.height]; };
+  const points = (e: React.PointerEvent) => {
+    const r = cv.current!.getBoundingClientRect(), list = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    return (list.length ? list : [e.nativeEvent]).flatMap((c) => [((c.clientX - r.left) * SIZE) / r.width, ((c.clientY - r.top) * SIZE) / r.height]);
+  };
+  const commit = (next: Samples) => { setData(next); setStrokes([]); onSave(next); };
   const save = () => {
     if (!strokes.length) return;
-    const list = [...(data[label] ?? []), strokes].slice(-PER_SYMBOL);
-    const next = { ...data, [label]: list };
-    setData(next); setStrokes([]); onSave(next);
-    if (list.length >= PER_SYMBOL && at < all.length - 1) setAt(at + 1);
+    const next = addSample(data, label, strokes);
+    commit(next);
+    if (done(next, label)) {
+      const left = firstLeft(next);
+      if (left >= 0) setAt(left);
+      else { setTesting(true); setMsg('آموزش کامل شد. حالا چند رقم بنویسید و نتیجه را بررسی کنید.'); }
+    }
   };
-  const go = (i: number) => { setStrokes([]); setAt(i); };
-  const reset = () => { const next = { ...data }; delete next[label]; setData(next); setStrokes([]); onSave(next); };
+  const teach = (d: string) => {
+    commit(addSample(data, d, strokes));
+    setMsg(`این نوشته به نمونه‌های ${d} اضافه شد.`);
+  };
+  const go = (i: number) => { setStrokes([]); setMsg(''); setTesting(false); setAt(i); };
+  const reset = () => { const next = { ...data }; delete next[label]; commit(next); };
+  const resetAll = () => { commit({}); setTesting(false); setAt(0); setMsg(''); };
 
+  const btn = 'rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40';
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 p-2" onKeyDown={(e) => e.stopPropagation()}>
       <div role="dialog" aria-label="آموزش قلم جادویی" className="flex max-h-full w-full max-w-md flex-col items-center gap-2 overflow-y-auto rounded-2xl bg-white p-4 text-sm">
-        <b className="text-base">آموزش قلم جادویی</b>
-        <p>{DIGITS.includes(label) ? 'عدد' : `علامت ${NAMES[label]}`} <b className="mx-1 text-3xl" dir="ltr">{label}</b> را با دست خودتان بنویسید ({fa(Math.min(count + 1, PER_SYMBOL))} از {fa(PER_SYMBOL)})</p>
+        <b className="text-base">{testing ? 'آزمایش دست‌خط' : 'آموزش قلم جادویی'}</b>
+        {testing
+          ? <p>یک رقم بنویسید. تشخیص: <b className="mx-1 text-3xl" data-testid="guess">{guess || '—'}</b></p>
+          : <p>عدد <b className="mx-1 text-3xl">{label}</b> را با دست خودتان بنویسید ({fa(Math.min(count + 1, PER_DIGIT))} از {fa(PER_DIGIT)})</p>}
         <canvas ref={cv} width={SIZE} height={SIZE} aria-label="کادر نوشتن" className="max-w-full cursor-crosshair touch-none rounded-xl border-2 border-dashed border-accent bg-slate-50"
-          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); cur.current = pos(e); paint([...strokes, cur.current]); }}
-          onPointerMove={(e) => { if (cur.current) { cur.current.push(...pos(e)); paint([...strokes, cur.current]); } }}
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setMsg(''); cur.current = points(e).slice(-2); paint([...strokes, cur.current]); }}
+          onPointerMove={(e) => { if (cur.current) { cur.current.push(...points(e)); paint([...strokes, cur.current]); } }}
           onPointerUp={() => { const s = cur.current; cur.current = null; if (s) setStrokes((l) => [...l, s]); }} />
-        <div className="flex gap-2">
-          <button onClick={save} disabled={!strokes.length} className="rounded-lg bg-accent px-5 py-1.5 font-bold text-white disabled:opacity-40">ثبت</button>
-          <button onClick={() => setStrokes([])} className="rounded-lg border border-slate-300 px-3 py-1.5">پاک کردن</button>
-          <button onClick={reset} disabled={!count} className="rounded-lg border border-slate-300 px-3 py-1.5 disabled:opacity-40">نمونه‌های این از نو</button>
-        </div>
+        {testing ? (
+          <>
+            <p className="text-xs text-slate-600">اگر اشتباه بود، رقم درست را بزنید تا یاد بگیرد:</p>
+            <div className="flex flex-wrap justify-center gap-1" dir="ltr">
+              {DIGITS.map((d) => <button key={d} aria-label={`درستش ${d}`} disabled={!strokes.length} onClick={() => teach(d)} className="h-9 w-8 rounded-md border border-slate-300 text-lg disabled:opacity-40">{d}</button>)}
+            </div>
+            <button onClick={() => { setStrokes([]); setMsg(''); }} className={btn}>پاک کردن (رقم بعدی)</button>
+          </>
+        ) : (
+          <div className="flex gap-2">
+            <button onClick={save} disabled={!strokes.length} className="rounded-lg bg-accent px-5 py-1.5 font-bold text-white disabled:opacity-40">ثبت</button>
+            <button onClick={() => setStrokes([])} className={btn}>پاک کردن</button>
+            <button onClick={reset} disabled={!count} className={btn}>نمونه‌های این از نو</button>
+          </div>
+        )}
+        {msg && <p role="status" className="text-center text-xs text-teal-700">{msg}</p>}
         <div className="flex flex-wrap justify-center gap-1" dir="ltr">
-          {all.map((l, i) => (
-            <button key={l} onClick={() => go(i)} aria-label={`نمونهٔ ${l}`} aria-current={i === at}
-              className={`h-8 w-8 rounded-md border ${i === at ? 'border-accent ring-2 ring-accent' : 'border-slate-200'} ${(data[l]?.length ?? 0) >= PER_SYMBOL ? 'bg-teal-100' : data[l]?.length ? 'bg-amber-100' : ''}`}>{l}</button>
+          {DIGITS.map((d, i) => (
+            <button key={d} onClick={() => go(i)} aria-label={`نمونهٔ ${d}`} aria-current={!testing && i === at}
+              className={`h-8 w-8 rounded-md border ${!testing && i === at ? 'border-accent ring-2 ring-accent' : 'border-slate-200'} ${done(data, d) ? 'bg-teal-100' : data[d]?.length ? 'bg-amber-100' : ''}`}>{d}</button>
           ))}
         </div>
-        <p className="text-center text-xs text-slate-500">رقم‌ها لازم‌اند. علامت‌ها اختیاری‌اند و بدون نمونه هم شناخته می‌شوند. نمونه‌ها فقط روی همین دستگاه می‌مانند.</p>
-        <button onClick={onClose} className="rounded-lg bg-slate9 px-5 py-1.5 text-white">{digitsDone ? 'پایان' : 'بعداً ادامه می‌دهم'}</button>
+        <p className="text-center text-xs text-slate-500">هر رقم را {fa(PER_DIGIT)} بار، همان‌طور که معمولاً روی تخته می‌نویسید، وارد کنید. نمونه‌ها فقط روی همین دستگاه می‌مانند.</p>
+        <div className="flex gap-2">
+          {allDone && !testing && <button onClick={() => { setStrokes([]); setMsg(''); setTesting(true); }} className={btn}>آزمایش</button>}
+          <button onClick={resetAll} className={btn}>همه از نو</button>
+          <button onClick={onClose} className="rounded-lg bg-slate9 px-5 py-1.5 text-white">{allDone ? 'پایان' : 'بعداً ادامه می‌دهم'}</button>
+        </div>
       </div>
     </div>
   );
