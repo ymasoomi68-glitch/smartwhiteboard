@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronLeft, ChevronsRight, ChevronsLeft, Plus, Copy, Trash2, Pencil, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronRight, ChevronLeft, ChevronsRight, ChevronsLeft, Plus, Copy, Trash2, Pencil, ZoomIn, ZoomOut, MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { BG_LABELS, type Bg, type Book, type Page } from '../../types';
 import { fa } from '../../utils';
@@ -19,6 +19,7 @@ interface Props {
   zoom: number;
   zoomBy: (f: number) => void;
   resetZoom: () => void;
+  compact?: boolean;
 }
 
 const B = ({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) => (
@@ -41,8 +42,9 @@ export default function PageBar(p: Props) {
     setJump('');
   };
   const blank = p.pages.findIndex((q) => !q.pdf);
-  return (
-    <footer className="flex min-h-12 w-full max-w-full shrink-0 flex-wrap items-center gap-1 bg-slate9 px-3 text-sm text-white">
+  const [more, setMore] = useState(false);
+  const full = (
+    <>
       {p.books.length > 0 && (
         <select aria-label="فایل" value={page.pdf?.id ?? ''} className="me-2 max-w-44 rounded-md bg-white/10 px-2 py-1 text-sm outline-none"
           onChange={(e) => { const i = p.pages.findIndex((q) => (q.pdf?.id ?? '') === e.target.value); if (i >= 0) p.go(i); }}>
@@ -81,6 +83,24 @@ export default function PageBar(p: Props) {
         </button>
         <B label="بزرگ‌نمایی" onClick={() => p.zoomBy(1.2)}><ZoomIn size={20} /></B>
       </div>
+    </>
+  );
+  const bar = 'flex min-h-12 w-full max-w-full shrink-0 items-center gap-1 bg-slate9 px-3 text-sm text-white';
+  if (!p.compact) return <footer className={`${bar} flex-wrap`}>{full}</footer>;
+  // گوشی: فقط جابه‌جایی بین صفحه‌ها؛ بقیه در «⋯»
+  return (
+    <footer className={`${bar} relative justify-between`}>
+      <B label="صفحهٔ قبل" onClick={() => p.go(file[k - 1])} disabled={k === 0}><ChevronRight size={20} /></B>
+      <span className="min-w-0 flex-1 truncate text-center">{page.name} <span className="text-white/60">({fa(k + 1)} از {fa(file.length)})</span></span>
+      <B label="صفحهٔ بعد" onClick={() => p.go(file[k + 1])} disabled={k === file.length - 1}><ChevronLeft size={20} /></B>
+      <B label="افزودن صفحه" onClick={p.add}><Plus size={20} /></B>
+      <B label="گزینه‌های صفحه" onClick={() => setMore(!more)}><MoreHorizontal size={20} /></B>
+      {more && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setMore(false)} />
+          <div role="group" aria-label="گزینه‌های صفحه و بزرگ‌نمایی" className="absolute bottom-full left-1 right-1 z-40 mb-1 flex flex-wrap items-center justify-center gap-1 rounded-xl bg-slate9 p-2 shadow-2xl ring-1 ring-white/20">{full}</div>
+        </>
+      )}
     </footer>
   );
 }

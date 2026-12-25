@@ -15,7 +15,7 @@ export default function Mp4Convert({ blob, meta, onClose }: { blob: Blob; meta: 
     (async () => {
       c.onTime = (s) => live.current && setPct(Math.min(99, Math.round((s / Math.max(1, meta.duration)) * 100)));
       await c.load();
-      const plan = planShad({ duration: meta.duration, w: meta.w, h: meta.h }, { preset: 'high', height: meta.h as 720, fps: 30, capMB: null, audioKbps: 64 });
+      const plan = planShad({ duration: meta.duration, w: meta.w, h: meta.h }, { preset: 'small', height: 720, fps: 25, capMB: null, audioKbps: 64 }); // همان تنظیمِ دکمهٔ شاد
       const data = await c.run(buildArgs(c.inName, 'out.mp4', plan), 'out.mp4');
       const out = new Blob([data], { type: 'video/mp4' });
       const v = await validateMp4(out, meta.duration);

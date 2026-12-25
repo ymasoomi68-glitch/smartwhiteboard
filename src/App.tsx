@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import type { TextStyle } from './components/canvas/Board';
+import FrameGuide from './components/recording/FrameGuide';
+import { useLayoutMode } from './hooks/useLayoutMode';
+import type { Aspect } from './features/screen-recorder/aspect';
 import Board from './components/canvas/Board';
 import Toolbar from './components/toolbar/Toolbar';
 import TopBar from './components/toolbar/TopBar';
@@ -69,6 +72,8 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [, tick] = useState(0);
   const stageRef = useRef<Konva.Stage>(null);
+  const [frame, setFrame] = useState<Aspect | null>(null); // کادر ضبط (نسبت‌های غیر ۱۶:۹)
+  const layout = useLayoutMode();
   const [recVersion, setRecVersion] = useState(0), [recFocus, setRecFocus] = useState<string | null>(null);
   const bgRef = useRef('#ffffff');
   const cursorRef = useRef({ tool: 'pen' as Tool, color: '#000', width: 4, scale: 1 });
@@ -427,20 +432,19 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col bg-slate-200">
-      <TopBar straighten={straighten} setStraighten={setStraighten}
+      <TopBar compact={layout === 'phone'} straighten={straighten} setStraighten={setStraighten}
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
         canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
         errorText={errorText} panel={panel} setPanel={setPanel} full={full} toggleFull={toggleFull} recording={recStatus === 'recording' || recStatus === 'paused'}
       />
       <div className="flex min-h-0 flex-1">
-        <Toolbar
-          tool={tool} setTool={setTool} onImage={() => fileRef.current?.click()} onTable={addTable}
-        />
+        {layout !== 'phone' && <Toolbar layout={layout} tool={tool} setTool={setTool} onImage={() => fileRef.current?.click()} onTable={addTable} />}
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-hidden">
           <Board
             key={viewKey} pageId={page.id} slots={slots} activate={(i) => setDoc((d) => d && { ...d, current: i })} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} straighten={straighten} view={view} setView={setView}
             onCommit={commit} onInkStart={magic.hold} onInk={magic.add} textStyle={textStyle} onTextStyle={setTextStyle} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
           />
+          {frame && (panel === 'rec' || recStatus !== 'idle') && <FrameGuide aspect={frame} />}
           <OptionsBar onTrain={magic.train} tool={textStyle ? 'text' : tool} cfg={textStyle ? { ...cfgs.text, ...textStyle } : cfgs[tool]} straighten={straighten} setStraighten={setStraighten}
             setCfg={(c) => {
               if (textStyle) setTextStyle({ ...textStyle, ...(c as Partial<TextStyle>) });
@@ -450,7 +454,7 @@ export default function App() {
           {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
           {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={goPage} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {panel === 'settings' && projectId && <SettingsPanel currentId={projectId} version={projVer} onClose={() => setPanel(null)} onSwitch={switchProject} onNew={newProject} onRename={renameProj} onDelete={deleteProj} onRestored={restored} onWipe={wipe} />}
-          {panel === 'rec' && <RecordingPanel store={recorder.store} rec={recorder.rec} version={recVersion} focusId={recFocus} onClose={() => setPanel(null)} />}
+          {panel === 'rec' && <RecordingPanel onFrame={setFrame} store={recorder.store} rec={recorder.rec} version={recVersion} focusId={recFocus} onClose={() => setPanel(null)} />}
           <RecorderBar store={recorder.store} rec={recorder.rec} />
           {convert && <Mp4Convert blob={convert.blob} meta={convert.meta} onClose={(id) => { setConvert(null); setRecFocus(id); setRecVersion((v) => v + 1); setPanel('rec'); }} />}
           <PwaBanner />
@@ -470,7 +474,8 @@ export default function App() {
             onChange={(e) => { pickImage(e.target.files?.[0]); e.target.value = ''; }} />
         </main>
       </div>
-      <PageBar
+      {layout === 'phone' && <Toolbar layout="phone" tool={tool} setTool={setTool} onImage={() => fileRef.current?.click()} onTable={addTable} />}
+      <PageBar compact={layout !== 'wide'}
         pages={doc.pages} current={doc.current} books={doc.books ?? []} go={goPage}
         add={() => setDoc({ ...doc, pages: [...doc.pages, newPage(`صفحه ${(doc.pages.filter((p) => !p.pdf).length + 1).toLocaleString('fa-IR')}`)], current: doc.pages.length })}
         dup={() => {

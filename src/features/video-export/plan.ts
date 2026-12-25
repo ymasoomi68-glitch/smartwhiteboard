@@ -23,8 +23,10 @@ export const MIN_KBPS = 90;
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
 
 export function planShad(src: SourceInfo, o: ShadOptions): ShadPlan {
-  const height = even(Math.min(o.height, src.h || o.height)); // هرگز بزرگ‌تر از منبع نمی‌شود
-  const width = even((height * 16) / 9);
+  // o.height ضلع کوتاه خروجی است؛ نسبت تصویر منبع حفظ می‌شود و هرگز بزرگ‌تر از منبع نمی‌شود
+  const ratio = src.w && src.h ? src.w / src.h : 16 / 9;
+  const short = even(Math.min(o.height, Math.min(src.w || Infinity, src.h || Infinity, o.height)));
+  const width = ratio < 1 ? short : even(short * ratio), height = ratio < 1 ? even(short / ratio) : short;
   const dur = Math.max(1, src.duration);
   let maxKbps = MAX_KBPS[o.height] ?? 1300;
   let capTooLow = false, capped = false;

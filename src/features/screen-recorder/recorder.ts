@@ -1,5 +1,7 @@
 import type Konva from 'konva';
 import { AUDIO_KBPS, type RecSettings } from './settings';
+import { videoSize } from './aspect';
+import { canWriteMp4, Mp4Writer, SHAD_RATE, type Mp4Config } from './mp4Writer';
 import { drawCursor, type CursorInfo } from './cursor';
 import { pointer, union, type Rect } from './pointer';
 export type { CursorInfo };
@@ -60,6 +62,9 @@ export class TeachingRecorder {
     } else this.full = true;
   };
 
+  /** MP4 مستقیم (آمادهٔ شاد)؛ اگر مرورگر نتواند: WebM و تبدیل خودکار */
+  private direct: Mp4Config | null = null; private writer?: Mp4Writer; private wantMp4 = false;
+
   constructor(private o: Opts) {}
   get state() { return this.st; }
   private set(p: Partial<RecState>) { this.st = { ...this.st, ...p }; this.o.onState(this.st); }
@@ -71,9 +76,14 @@ export class TeachingRecorder {
     this.set({ ...INITIAL_STATE, status: 'countdown', count: 0 });
     try {
       if (!supportInfo().recorder) throw new Error('این مرورگر از ضبط پشتیبانی نمی‌کند. از Chrome یا Edge استفاده کنید.');
-      this.mime = pickMime(cfg.format);
+      const mp4 = cfg.format !== 'webm';
+      const short = mp4 ? Math.min(cfg.height, 720) : cfg.height; // خروجی شاد حداکثر ۷۲۰p است
+      ({ w: this.W, h: this.H } = videoSize(cfg.aspect, short));
+      const direct: Mp4Config = { width: this.W, height: this.H, fps: cfg.fps, videoKbps: Math.min(cfg.videoKbps, short > 480 ? 1300 : 700), audioKbps: AUDIO_KBPS, audio: cfg.mic };
+      this.direct = mp4 && (await canWriteMp4(direct)) ? direct : null;
+      this.wantMp4 = mp4 && !this.direct;
+      this.mime = this.direct ? 'video/mp4' : pickMime('webm');
       if (!this.mime) throw new Error('هیچ قالب ویدئویی قابل ضبط در این مرورگر پیدا نشد.');
-      this.H = cfg.height; this.W = Math.round((cfg.height * 16) / 9 / 2) * 2;
       if (cfg.mode !== 'board') {
         if (!supportInfo().display) throw new Error('این دستگاه ضبط صفحه را پشتیبانی نمی‌کند (در موبایل فقط «ضبط تخته» کار می‌کند).');
         try {
@@ -113,23 +123,33 @@ export class TeachingRecorder {
     this.canvas.width = this.W; this.canvas.height = this.H;
     this.ctx2d = this.canvas.getContext('2d', { alpha: false })!;
     this.drawFrame();
-    this.frameT = window.setInterval(() => this.drawFrame(), 1000 / this.cfg.fps);
-    const out = this.canvas.captureStream(this.cfg.fps);
+    const out = this.direct ? new MediaStream() : this.canvas.captureStream(this.cfg.fps);
 
     let hasMic = false;
     if (this.mic) {
-      this.actx = new AudioContext(); void this.actx.resume();
+      this.actx = new AudioContext(this.direct ? { sampleRate: SHAD_RATE } : undefined); void this.actx.resume();
       const src = this.actx.createMediaStreamSource(this.mic), dest = this.actx.createMediaStreamDestination();
+      dest.channelCount = 1;
       this.gain = this.actx.createGain(); this.analyser = this.actx.createAnalyser(); this.analyser.fftSize = 512;
       src.connect(this.gain); this.gain.connect(dest); this.gain.connect(this.analyser);
       dest.stream.getAudioTracks().forEach((t) => out.addTrack(t));
       hasMic = true;
     }
-    this.rec = new MediaRecorder(out, { mimeType: this.mime, videoBitsPerSecond: this.cfg.videoKbps * 1000, audioBitsPerSecond: AUDIO_KBPS * 1000 });
-    this.rec.ondataavailable = (e) => { if (e.data.size) { this.chunks.push(e.data); this.set({ bytes: this.st.bytes + e.data.size }); } };
-    this.rec.onerror = () => { this.set({ error: 'خطا در ضبط؛ ضبط متوقف شد.' }); this.stop(); };
-    this.rec.start(1000);
+    const failed = () => { this.set({ error: 'خطا در ضبط؛ ضبط متوقف شد.' }); this.stop(); };
+    if (this.direct) {
+      let bytes = 0;
+      this.writer = new Mp4Writer(this.direct, (n) => { bytes += n; this.st.bytes = bytes; }, failed, out.getAudioTracks()[0]);
+    } else {
+      this.rec = new MediaRecorder(out, { mimeType: this.mime, videoBitsPerSecond: this.cfg.videoKbps * 1000, audioBitsPerSecond: AUDIO_KBPS * 1000 });
+      this.rec.ondataavailable = (e) => { if (e.data.size) { this.chunks.push(e.data); this.set({ bytes: this.st.bytes + e.data.size }); } };
+      this.rec.onerror = failed;
+      this.rec.start(1000);
+    }
     this.t0 = performance.now(); this.acc = 0; this.silentSince = 0;
+    this.frameT = window.setInterval(() => {
+      this.drawFrame();
+      if (this.st.status === 'recording') this.writer?.frame(this.canvas!, this.elapsed());
+    }, 1000 / this.cfg.fps);
     document.addEventListener('visibilitychange', this.onVis);
     this.tickT = window.setInterval(() => this.tick(), 250);
     this.set({ status: 'recording', count: 0, micOn: hasMic, hasMic, mime: this.mime });
@@ -137,7 +157,9 @@ export class TeachingRecorder {
 
   private drawFrame() {
     const c = this.ctx2d!, W = this.W, H = this.H;
-    const fit = (sw: number, sh: number) => { const k = Math.min(W / sw, H / sh); return { k, dw: sw * k, dh: sh * k, dx: (W - sw * k) / 2, dy: (H - sh * k) / 2 }; };
+    // تختهٔ غیر ۱۶:۹: فقط داخل کادر راهنما (وسط تخته) ضبط می‌شود
+    const crop = this.cfg.mode === 'board' && this.cfg.aspect !== '16:9';
+    const fit = (sw: number, sh: number) => { const k = (crop ? Math.max : Math.min)(W / sw, H / sh); return { k, dw: sw * k, dh: sh * k, dx: (W - sw * k) / 2, dy: (H - sh * k) / 2 }; };
     if (this.cfg.mode === 'board') return this.drawBoard(c, fit);
     c.fillStyle = '#000000';
     c.fillRect(0, 0, W, H);
@@ -206,25 +228,32 @@ export class TeachingRecorder {
     if (w.join() !== this.st.warnings.join()) this.set({ warnings: w });
   }
 
-  pause() { if (this.st.status !== 'recording' || !this.rec) return; this.acc = this.elapsed(); this.rec.pause(); this.set({ status: 'paused', elapsed: this.acc }); }
-  resume() { if (this.st.status !== 'paused' || !this.rec) return; this.rec.resume(); this.t0 = performance.now(); this.set({ status: 'recording' }); }
+  pause() { if (this.st.status !== 'recording') return; this.acc = this.elapsed(); this.rec?.pause(); if (this.writer) this.writer.paused = true; this.set({ status: 'paused', elapsed: this.acc }); }
+  resume() { if (this.st.status !== 'paused') return; this.rec?.resume(); if (this.writer) this.writer.paused = false; this.t0 = performance.now(); this.set({ status: 'recording' }); }
   setMic(on: boolean) { if (!this.gain || !this.actx) return; this.gain.gain.setTargetAtTime(on ? 1 : 0, this.actx.currentTime, 0.01); this.silentSince = 0; this.set({ micOn: on }); }
 
   /** پایان ضبط و تحویل فایل کامل */
   stop() {
     const st = this.st.status;
     if (st === 'countdown') return this.cancel();
-    if ((st !== 'recording' && st !== 'paused') || !this.rec) return;
-    const duration = this.elapsed(), rec = this.rec;
+    if ((st !== 'recording' && st !== 'paused') || (!this.rec && !this.writer)) return;
+    const duration = this.elapsed(), rec = this.rec, writer = this.writer;
     this.set({ status: 'saving', elapsed: duration });
-    rec.onstop = () => {
-      const blob = new Blob(this.chunks, { type: this.mime.split(';')[0] });
-      const w = this.W, h = this.H, mime = this.mime, wantMp4 = this.cfg.format === 'mp4';
+    const done = (blob: Blob) => {
+      const w = this.W, h = this.H, mime = this.mime, wantMp4 = this.wantMp4;
       this.teardown();
       if (blob.size === 0) { this.set({ ...INITIAL_STATE, error: 'ضبط داده‌ای تولید نکرد؛ دوباره تلاش کنید.' }); return; }
       this.set({ ...INITIAL_STATE });
       this.o.onDone({ blob, mime, duration, w, h, wantMp4 });
     };
+    if (writer) {
+      window.clearInterval(this.frameT);
+      writer.frame(this.canvas!, duration);
+      writer.finish().then(done).catch(() => { this.teardown(); this.set({ ...INITIAL_STATE, error: 'ساخت فایل MP4 انجام نشد. قالب WebM را انتخاب کنید و دوباره ضبط کنید.' }); });
+      return;
+    }
+    if (!rec) return;
+    rec.onstop = () => done(new Blob(this.chunks, { type: this.mime.split(';')[0] }));
     try { if (rec.state !== 'inactive') rec.stop(); else rec.onstop?.(new Event('stop')); } catch { rec.onstop?.(new Event('stop')); }
   }
   /** لغو بدون ذخیره (فقط در شمارش معکوس) */
@@ -236,6 +265,7 @@ export class TeachingRecorder {
     this.display?.getTracks().forEach((t) => t.stop());
     this.mic?.getTracks().forEach((t) => t.stop());
     this.video?.remove();
+    this.writer?.dispose(); this.writer = undefined;
     this.watched.forEach((l) => l.off('draw.rec')); this.watched.clear(); this.full = true; this.region = this.cursorBox = null; this.viewKey = '';
     void this.actx?.close().catch(() => undefined);
     this.display = this.mic = this.video = this.actx = this.gain = this.analyser = this.rec = undefined;

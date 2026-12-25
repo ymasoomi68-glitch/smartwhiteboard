@@ -1,4 +1,5 @@
-import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize, Sparkles, Settings } from 'lucide-react';
+import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize, Sparkles, Settings, MoreVertical } from 'lucide-react';
+import { useState } from 'react';
 
 interface Props {
   name: string;
@@ -18,6 +19,7 @@ interface Props {
   toggleFull: () => void;
   straighten: boolean;
   setStraighten: (v: boolean) => void;
+  compact?: boolean;
 }
 
 const Btn = ({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) => (
@@ -30,6 +32,7 @@ const Btn = ({ label, onClick, disabled, children }: { label: string; onClick: (
 );
 
 export default function TopBar(p: Props) {
+  if (p.compact) return <CompactTop {...p} />;
   return (
     <header className="flex h-12 w-full max-w-full shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden whitespace-nowrap bg-slate9 px-3 text-white lg:gap-3">
       <h1 className="hidden shrink-0 text-base font-bold lg:block">تخته مجازی هوشمند</h1>
@@ -59,6 +62,41 @@ export default function TopBar(p: Props) {
         <Btn label="تنظیمات، پروژه‌ها و پشتیبان‌گیری" onClick={() => p.setPanel(p.panel === 'settings' ? null : 'settings')}><Settings size={20} /></Btn>
         <Btn label={p.full ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} onClick={p.toggleFull}>{p.full ? <Minimize size={20} /> : <Maximize size={20} />}</Btn>
       </div>
+    </header>
+  );
+}
+
+/** گوشی: دکمه‌های پرکاربرد در نوار، بقیه در منوی «⋮» */
+function CompactTop(p: Props) {
+  const [more, setMore] = useState(false);
+  const item = (label: string, Icon: typeof Video, onClick: () => void, on = false) => (
+    <button key={label} onClick={() => { setMore(false); onClick(); }} aria-label={label} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm ${on ? 'bg-accent' : 'hover:bg-white/10'}`}><Icon size={18} />{label}</button>
+  );
+  return (
+    <header className="relative flex h-12 w-full shrink-0 items-center gap-1 bg-slate9 px-1.5 text-white">
+      <input value={p.name} onChange={(e) => p.setName(e.target.value)} aria-label="نام تخته" className="min-w-0 flex-1 rounded-md bg-white/10 px-2 py-1 text-sm outline-none focus:bg-white/20" />
+      {p.status === 'error' && <span role="alert" title={p.errorText} className="text-red-300">!</span>}
+      {([['math', 'آزمایشگاه ریاضی', FlaskConical], ['pdf', 'کتاب PDF', BookOpen], ['rec', 'ضبط تدریس', Video]] as const).map(([id, label, Icon]) => (
+        <button key={id} onClick={() => p.setPanel(p.panel === id ? null : id)} aria-pressed={p.panel === id} aria-label={label}
+          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${p.panel === id ? 'bg-accent' : 'bg-white/10'}`}>
+          <Icon size={18} />{id === 'rec' && p.recording && <span className="absolute end-1 top-1 h-2 w-2 animate-pulse rounded-full bg-red-500" aria-label="در حال ضبط" />}
+        </button>
+      ))}
+      <Btn label="بازگشت (Ctrl+Z)" onClick={p.undo} disabled={!p.canUndo}><Undo2 size={20} /></Btn>
+      <Btn label="انجام مجدد (Ctrl+Y)" onClick={p.redo} disabled={!p.canRedo}><Redo2 size={20} /></Btn>
+      <Btn label="گزینه‌های بیشتر" onClick={() => setMore(!more)}><MoreVertical size={20} /></Btn>
+      {more && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setMore(false)} />
+          <div className="absolute left-1 top-full z-40 mt-1 flex w-60 flex-col rounded-xl bg-slate9 p-1 shadow-2xl ring-1 ring-white/20">
+            {item(`اصلاح خودکار خط: ${p.straighten ? 'روشن' : 'خاموش'}`, Sparkles, () => p.setStraighten(!p.straighten), p.straighten)}
+            {item('پاک کردن صفحه', Trash2, p.clear)}
+            {item('ذخیرهٔ صفحه به‌صورت تصویر', Download, p.exportPng)}
+            {item('تنظیمات و پشتیبان‌گیری', Settings, () => p.setPanel(p.panel === 'settings' ? null : 'settings'))}
+            {item(p.full ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه', p.full ? Minimize : Maximize, p.toggleFull)}
+          </div>
+        </>
+      )}
     </header>
   );
 }

@@ -12,21 +12,23 @@ const TOOLS: { id: Tool; label: string; Icon: typeof Pen }[] = [
   { id: 'hand', label: 'جابه‌جایی', Icon: Hand },
 ];
 
-interface Props { tool: Tool; setTool: (t: Tool) => void; onImage: () => void; onTable: () => void }
+interface Props { tool: Tool; setTool: (t: Tool) => void; onImage: () => void; onTable: () => void; layout?: 'wide' | 'phone' | 'short' }
 
-export default function Toolbar({ tool, setTool, onImage, onTable }: Props) {
-  const btn = 'flex h-14 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white';
+export default function Toolbar({ tool, setTool, onImage, onTable, layout = 'wide' }: Props) {
+  const wide = layout === 'wide', row = layout === 'phone';
+  const btn = `flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${wide ? 'h-14 w-14' : 'h-11 w-11'}`;
+  const box = row ? 'w-full items-center overflow-x-auto border-b border-white/10 px-1 py-1' : `flex-col items-center overflow-y-auto py-2 ${wide ? 'w-[4.5rem]' : 'w-12'}`;
   return (
-    <aside className="flex w-[4.5rem] shrink-0 flex-col items-center gap-1 overflow-y-auto bg-slate9 py-2 text-white">
+    <aside className={`flex shrink-0 gap-1 bg-slate9 text-white ${box}`}>
       {TOOLS.map(({ id, label, Icon }) => (
         <button key={id} title={label} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}
           className={`${btn} ${tool === id ? 'bg-accent' : 'hover:bg-white/10'}`}>
-          <Icon size={22} />{label}
+          <Icon size={22} />{wide && label}
         </button>
       ))}
-      <div className="my-1 h-px w-10 bg-white/20" />
-      <button title="درج تصویر" aria-label="درج تصویر" onClick={onImage} className={`${btn} hover:bg-white/10`}><ImagePlus size={22} />تصویر</button>
-      <button title="درج جدول" aria-label="درج جدول" onClick={onTable} className={`${btn} hover:bg-white/10`}><Table2 size={22} />جدول</button>
+      <div className={`shrink-0 bg-white/20 ${row ? 'mx-1 h-8 w-px' : 'my-1 h-px w-8'}`} />
+      <button title="درج تصویر" aria-label="درج تصویر" onClick={onImage} className={`${btn} hover:bg-white/10`}><ImagePlus size={22} />{wide && 'تصویر'}</button>
+      <button title="درج جدول" aria-label="درج جدول" onClick={onTable} className={`${btn} hover:bg-white/10`}><Table2 size={22} />{wide && 'جدول'}</button>
     </aside>
   );
 }

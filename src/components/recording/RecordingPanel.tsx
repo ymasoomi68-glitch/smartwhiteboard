@@ -5,12 +5,13 @@ import { kvGet, kvSet } from '../../services/storage/db';
 import { deleteRecording, extOf, getRecording, listRecordings, renameRecording, storageInfo, type RecMeta } from '../../services/recording/videoStore';
 import { AUDIO_KBPS, DEFAULT_KBPS, DEFAULT_SETTINGS, type RecMode, type RecSettings } from '../../features/screen-recorder/settings';
 import { supportInfo, type TeachingRecorder } from '../../features/screen-recorder/recorder';
+import { ASPECTS, ASPECT_LABELS, type Aspect } from '../../features/screen-recorder/aspect';
 import { fa, safeName } from '../../utils';
 import { fmtDate, fmtSize, fmtTime } from '../../utils/format';
 import { useRecState, type RecStore } from '../../hooks/useRecorder';
 import { askConfirm } from '../dialogs/dialogs';
 
-interface Props { store: RecStore; rec: TeachingRecorder; version: number; focusId: string | null; onClose: () => void }
+interface Props { onFrame: (a: Aspect | null) => void; store: RecStore; rec: TeachingRecorder; version: number; focusId: string | null; onClose: () => void }
 
 const MODES: { id: RecMode; label: string; hint: string; Icon: typeof Mic }[] = [
   { id: 'board', label: 'فقط تخته', hint: 'منو و نوار ابزار در ویدئو نمی‌آید (پیشنهادی)', Icon: Presentation },
@@ -32,10 +33,10 @@ function Player({ meta }: { meta: RecMeta }) {
   const fix = (v: HTMLVideoElement) => {
     if (v.duration === Infinity) { v.currentTime = 1e101; v.ontimeupdate = () => { v.ontimeupdate = null; v.currentTime = 0; }; }
   };
-  return url ? <video key={url} src={url} controls onLoadedMetadata={(e) => fix(e.currentTarget)} className="aspect-video w-full rounded-lg bg-black" /> : <div className="aspect-video w-full animate-pulse rounded-lg bg-slate-200" />;
+  return url ? <video key={url} src={url} controls onLoadedMetadata={(e) => fix(e.currentTarget)} className="aspect-video w-full rounded-lg bg-black object-contain" /> : <div className="aspect-video w-full animate-pulse rounded-lg bg-slate-200" />;
 }
 
-export default function RecordingPanel({ store: recStore, rec, version, focusId, onClose }: Props) {
+export default function RecordingPanel({ store: recStore, rec, version, focusId, onClose, onFrame }: Props) {
   const state = useRecState(recStore, (s) => s);
   const [tab, setTab] = useState<'rec' | 'videos'>('rec');
   const [cfg, setCfg] = useState<RecSettings>(DEFAULT_SETTINGS);
@@ -55,6 +56,7 @@ export default function RecordingPanel({ store: recStore, rec, version, focusId,
     refreshMics();
   }, []);
   useEffect(() => { if (loaded.current) kvSet('rec-settings', cfg).catch(() => undefined); }, [cfg]);
+  useEffect(() => { onFrame(cfg.mode === 'board' && cfg.aspect !== '16:9' ? cfg.aspect : null); }, [cfg.mode, cfg.aspect]); // eslint-disable-line react-hooks/exhaustive-deps
   const reload = () => { listRecordings().then(setList).catch(() => undefined); storageInfo().then(setStore); };
   useEffect(() => { reload(); }, [version]);
   useEffect(() => { if (focusId) { setTab('videos'); setSel(focusId); } }, [focusId]);
@@ -121,7 +123,10 @@ export default function RecordingPanel({ store: recStore, rec, version, focusId,
               <select className={inp} value={cfg.fps} onChange={(e) => set({ fps: +e.target.value as 15 | 25 | 30 })}><option value={15}>۱۵ (سیستم ضعیف)</option><option value={25}>۲۵ (پیشنهادی)</option><option value={30}>۳۰</option></select>
             </label>
             <label className={`${lbl} col-span-2`}>نسبت تصویر
-              <input className={inp} value="۱۶:۹ (افقی)" readOnly aria-readonly="true" />
+              <select className={inp} value={cfg.aspect} onChange={(e) => set({ aspect: e.target.value as Aspect })}>
+                {ASPECTS.map((a) => <option key={a} value={a}>{ASPECT_LABELS[a]}</option>)}
+              </select>
+              {cfg.mode === 'board' && cfg.aspect !== '16:9' && <span className="text-teal-700">فقط داخل کادرِ روی تخته ضبط می‌شود.</span>}
             </label>
           </div>
 
@@ -142,12 +147,11 @@ export default function RecordingPanel({ store: recStore, rec, version, focusId,
           </div>
 
           <label className={lbl}>قالب فایل
-            <select className={inp} value={cfg.format} onChange={(e) => set({ format: e.target.value as RecSettings['format'] })}>
-              <option value="auto">خودکار ({sup.mp4 ? 'MP4' : 'WebM'})</option>
-              <option value="mp4">MP4</option>
+            <select className={inp} value={cfg.format === 'webm' ? 'webm' : 'mp4'} onChange={(e) => set({ format: e.target.value as RecSettings['format'] })}>
+              <option value="mp4">MP4 (آمادهٔ ارسال در شاد)</option>
               <option value="webm">WebM</option>
             </select>
-            {cfg.format === 'mp4' && !sup.mp4 && <span className="text-amber-700">این مرورگر مستقیم MP4 ضبط نمی‌کند؛ پس از ضبط خودکار تبدیل می‌شود (کمی زمان می‌برد).</span>}
+            {cfg.format !== 'webm' && cfg.height > 720 && <span className="text-amber-700">خروجی MP4 آمادهٔ شاد حداکثر ۷۲۰p است.</span>}
           </label>
           {cfg.mode === 'board' && (
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cfg.cursor} onChange={(e) => set({ cursor: e.target.checked })} />نمایش مکان‌نما (مداد) در ویدئو</label>
@@ -182,11 +186,11 @@ export default function RecordingPanel({ store: recStore, rec, version, focusId,
             <div className="flex flex-col gap-2 rounded-xl border border-slate-200 p-2">
               <Player meta={cur} />
               <div className="text-xs text-slate-600">
-                {fmtTime(cur.duration)} • {fmtSize(cur.size)} • {fa(cur.h)}p • {extOf(cur.mime) === 'mp4' ? 'MP4' : 'WebM'}
+                {fmtTime(cur.duration)} • {fmtSize(cur.size)} • {fa(Math.min(cur.w, cur.h) || cur.h)}p • {extOf(cur.mime) === 'mp4' ? 'MP4' : 'WebM'}
                 {extOf(cur.mime) === 'webm' && <span className="mt-0.5 block text-amber-700">این فایل WebM است؛ برای ارسال در شاد با دکمهٔ «آماده‌سازی برای شاد» آن را به MP4 تبدیل کنید.</span>}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <button onClick={() => setShad(cur)} className="flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-bold text-white"><Send size={16} />آماده‌سازی برای شاد</button>
+                {extOf(cur.mime) === 'webm' && <button onClick={() => setShad(cur)} className="flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-bold text-white"><Send size={16} />آماده‌سازی برای شاد</button>}
                 <button onClick={() => download(cur)} className="flex items-center gap-1 rounded-lg bg-slate9 px-3 py-1.5 text-sm text-white"><Download size={16} />دانلود</button>
                 <button onClick={async () => { if (await askConfirm('این ویدئو حذف شود و ضبط جدیدی انجام دهید؟')) { remove(cur).then(() => setTab('rec')); } }} className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50"><RotateCcw size={16} />ضبط مجدد</button>
               </div>

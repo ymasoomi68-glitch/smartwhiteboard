@@ -16,9 +16,9 @@ const lbl = 'flex flex-col gap-1 text-xs text-slate-600';
 const defaults = (srcH: number): ShadOptions => ({ preset: 'small', height: (Math.min(720, srcH >= 720 ? 720 : srcH >= 480 ? 480 : 360)) as ShadOptions['height'], fps: 25, capMB: null, audioKbps: 64 });
 const download = (blob: Blob, name: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); };
 
-/** «آماده‌سازی برای شاد»: تبدیل و فشرده‌سازی محلی به MP4 (H.264 + AAC)، ۱۶:۹ */
+/** «آماده‌سازی برای شاد»: تبدیل و فشرده‌سازی محلی به MP4 (H.264 + AAC) */
 export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal }: Props) {
-  const [opt, setOpt] = useState<ShadOptions>(() => defaults(meta.h));
+  const [opt, setOpt] = useState<ShadOptions>(() => defaults(Math.min(meta.w, meta.h) || meta.h));
   const [phase, setPhase] = useState<Phase>('setup');
   const [msg, setMsg] = useState('');
   const [prog, setProg] = useState(0);
@@ -36,7 +36,7 @@ export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal 
   const projected = sample ? Math.round((sample.bytes / sample.len) * meta.duration) : null;
 
   useEffect(() => {
-    kvGet<ShadOptions>('shad-options').then((o) => { if (o) setOpt({ ...defaults(meta.h), ...o, height: Math.min(o.height, meta.h >= 720 ? 1080 : 720) as ShadOptions['height'] }); }).catch(() => undefined);
+    kvGet<ShadOptions>('shad-options').then((o) => { if (o) setOpt({ ...defaults(Math.min(meta.w, meta.h) || meta.h), ...o, height: Math.min(o.height, Math.min(meta.w, meta.h) >= 720 ? 1080 : 720) as ShadOptions['height'] }); }).catch(() => undefined);
     return () => { conv.current?.dispose(); urls.current.forEach((u) => URL.revokeObjectURL(u)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -116,7 +116,7 @@ export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal 
 
   const pct = Math.round(prog * 100);
   const big = meta.size > 300 * 1024 * 1024;
-  const heights = ([360, 480, 720, 1080] as const).filter((h) => h <= Math.max(360, meta.h));
+  const heights = ([360, 480, 720, 1080] as const).filter((h) => h <= Math.max(360, Math.min(meta.w, meta.h) || meta.h));
 
   return (
     <div role="dialog" aria-modal="true" aria-label="آماده‌سازی برای شاد" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3">
@@ -125,7 +125,7 @@ export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal 
           <h2 className="flex items-center gap-2 text-base font-bold"><Send size={18} />آماده‌سازی برای شاد</h2>
           <button onClick={close} aria-label="بستن" className="rounded-lg p-1.5 hover:bg-slate-100"><X size={18} /></button>
         </header>
-        <p className="text-xs text-slate-600">«{meta.name}» • {fmtTime(meta.duration)} • {fmtSize(meta.size)} • {fa(meta.h)}p • {meta.mime.includes('mp4') ? 'MP4' : 'WebM'}. تبدیل روی همین دستگاه انجام می‌شود و فایلی به اینترنت فرستاده نمی‌شود.</p>
+        <p className="text-xs text-slate-600">«{meta.name}» • {fmtTime(meta.duration)} • {fmtSize(meta.size)} • {fa(Math.min(meta.w, meta.h) || meta.h)}p • {meta.mime.includes('mp4') ? 'MP4' : 'WebM'}. تبدیل روی همین دستگاه انجام می‌شود و فایلی به اینترنت فرستاده نمی‌شود.</p>
 
         {phase !== 'done' && (
           <>
@@ -162,7 +162,7 @@ export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal 
             </div>
 
             <div className="rounded-lg bg-slate-50 p-2 text-sm">
-              <div>حجم فعلی: <b>{fmtSize(meta.size)}</b> • خروجی: MP4 (H.264 + AAC)، {fa(plan.width)}×{fa(plan.height)}، {fa(plan.fps)} فریم، نسبت ۱۶:۹</div>
+              <div>حجم فعلی: <b>{fmtSize(meta.size)}</b> • خروجی: MP4 (H.264 + AAC)، {fa(plan.width)}×{fa(plan.height)}، {fa(plan.fps)} فریم</div>
               <div>سقف حجم خروجی (برآورد): <b>حداکثر حدود {fmtSize(plan.maxBytes)}</b>{projected !== null && <> • بر اساس نمونه: <b>حدود {fmtSize(projected)}</b></>}</div>
               {plan.capTooLow && <p role="alert" className="mt-1 text-amber-800">این سقف برای این مدت خیلی کم است و کیفیت بسیار پایین می‌شود؛ حجم نهایی ممکن است از سقف بیشتر شود. سقف را بیشتر کنید یا ویدئو را کوتاه‌تر ضبط کنید.</p>}
               {big && <p className="mt-1 text-amber-800">فایل بزرگ است؛ ممکن است حافظهٔ دستگاه کم بیاورد. اگر تبدیل شکست خورد، فایل اصلی حفظ می‌شود.</p>}
@@ -171,7 +171,7 @@ export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal 
 
             {sample && (
               <div className="flex flex-col gap-1">
-                <video key={sample.url} src={sample.url} controls className="aspect-video w-full rounded-lg bg-black" />
+                <video key={sample.url} src={sample.url} controls className="aspect-video w-full rounded-lg bg-black object-contain" />
                 <p className="text-xs text-slate-600">نمونهٔ {fa(sample.len)} ثانیه‌ای با همین تنظیمات: {fmtSize(sample.bytes)}</p>
               </div>
             )}
@@ -194,10 +194,10 @@ export default function ShadDialog({ meta, onClose, onSaved, onDownloadOriginal 
         {phase === 'done' && result && (
           <div className="flex flex-col gap-2">
             <p role="status" className="rounded-md bg-green-50 p-2 text-sm text-green-800">
-              آماده شد: <b>{fmtSize(result.blob.size)}</b> (از {fmtSize(meta.size)}؛ {meta.size > result.blob.size ? `${fa(Math.round((1 - result.blob.size / meta.size) * 100))}٪ کمتر` : 'حجم کمتر نشد'}) • {fmtTime(result.meta.duration)} • {fa(result.meta.h)}p • MP4. فایل در فهرست ویدئوها هم ذخیره شد.
+              آماده شد: <b>{fmtSize(result.blob.size)}</b> (از {fmtSize(meta.size)}؛ {meta.size > result.blob.size ? `${fa(Math.round((1 - result.blob.size / meta.size) * 100))}٪ کمتر` : 'حجم کمتر نشد'}) • {fmtTime(result.meta.duration)} • {fa(Math.min(result.meta.w, result.meta.h))}p • MP4. فایل در فهرست ویدئوها هم ذخیره شد.
             </p>
             {result.note && <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900">{result.note}</p>}
-            <video key={result.url} src={result.url} controls className="aspect-video w-full rounded-lg bg-black" />
+            <video key={result.url} src={result.url} controls className="aspect-video w-full rounded-lg bg-black object-contain" />
           </div>
         )}
 

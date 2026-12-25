@@ -58,3 +58,10 @@ describe('اعتبارسنجی ورودی (sanitize)', () => {
     expect(sanitizeDoc({ pages: [] })).toBeNull();
   });
 });
+
+test('تبدیل شاد نسبت تصویر عمودی و مربع را حفظ می‌کند', () => {
+  const o = { preset: 'small' as const, height: 720 as const, fps: 25 as const, capMB: null, audioKbps: 64 as const };
+  expect(planShad({ duration: 10, w: 720, h: 1280 }, o)).toMatchObject({ width: 720, height: 1280 });
+  expect(planShad({ duration: 10, w: 1080, h: 1080 }, o)).toMatchObject({ width: 720, height: 720 });
+  expect(planShad({ duration: 10, w: 1920, h: 1080 }, o)).toMatchObject({ width: 1280, height: 720 });
+});
