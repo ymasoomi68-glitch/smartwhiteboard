@@ -192,6 +192,8 @@ export class TeachingRecorder {
       const m = Math.max(34, info.width * info.scale);
       cursorNow = toVideo({ x0: pointer.x - m, y0: pointer.y - m, x1: pointer.x + m, y1: pointer.y + m });
     }
+    // جوهر زنده مستقیم روی بوم کشیده می‌شود (بدون رویداد draw)؛ ناحیه‌اش از همین‌جا گرفته می‌شود
+    if (pointer.damage) { this.region = union(this.region, pointer.damage); pointer.damage = null; }
     let area: Rect = { x0: 0, y0: 0, x1: this.W, y1: this.H };
     if (this.cfg.light && !this.full) {
       let r: Rect | null = this.region ? toVideo(this.region) : null;
@@ -208,7 +210,7 @@ export class TeachingRecorder {
       const cv = l.getNativeCanvasElement();
       if (cv.width && cv.height) c.drawImage(cv, 0, 0, cv.width, cv.height, dx, dy, dw, dh);
     }
-    if (cursorNow) drawCursor(c, dx + pointer.x * k, dy + pointer.y * k, k, info);
+    if (cursorNow) drawCursor(c, dx + pointer.x * k, dy + pointer.y * k, k, { ...info, writing: pointer.stroking });
     c.restore();
   }
 

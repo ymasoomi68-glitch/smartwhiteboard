@@ -5,11 +5,15 @@ const svg = (body: string) =>
 const pencil = (fill: string) =>
   `<path d='M3 25l2-7L19 4a2.5 2.5 0 0 1 3.5 0l1.5 1.5a2.5 2.5 0 0 1 0 3.5L10 23z' fill='${fill}' stroke='#111827' stroke-width='1.5' stroke-linejoin='round'/><path d='M3 25l2-7 5 5z' fill='#111827'/>`;
 
+const cross = "M14 3V25M3 14H25";
+/** مکان‌نمای «+» (قلم، و ماژیک هنگام نوشتن)؛ مرکز آن دقیقاً روی نقطهٔ نوشتن است */
+export const PLUS_CURSOR = `${svg(`<path d='${cross}' stroke='#fff' stroke-width='4' stroke-linecap='round'/><path d='${cross}' stroke='#111827' stroke-width='1.6'/>`)} 14 14, crosshair`;
+
 /** مکان‌نمای هر ابزار؛ نوک مداد/ماژیک در نقطهٔ (۳،۲۵) است */
 export function cursorFor(tool: Tool): string {
   switch (tool) {
-    case 'magic': return `${svg(pencil('#a855f7'))} 3 25, crosshair`;
-    case 'pen': return `${svg(pencil('#fbbf24'))} 3 25, crosshair`;
+    case 'magic':
+    case 'pen': return PLUS_CURSOR; // قلم: همیشه «+»
     case 'marker': return `${svg(pencil('#fde047'))} 3 25, crosshair`;
     case 'eraser': return 'cell';
     case 'text': return 'text';

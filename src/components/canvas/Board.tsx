@@ -14,7 +14,8 @@ import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '..
 import { baseObj, hitStroke, toLocal } from '../../utils';
 import { hitShape } from '../../utils/hit';
 import { cutStroke } from '../../utils/cut';
-import { cursorFor } from '../../utils/cursors';
+import { cursorFor, PLUS_CURSOR } from '../../utils/cursors';
+import { InkRenderer } from '../../features/drawing/inkRenderer';
 import { refine } from '../../features/drawing/refine';
 
 interface Props {
@@ -59,9 +60,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   // وضعیت لحظه‌ایِ رسم در ref نگهداری می‌شود تا هنگام رها کردن، هیچ نقطه‌ای به‌خاطر رندر دیرهنگام React گم نشود
   const curRef = useRef<Obj | null>(null), liveRef = useRef<Obj[] | null>(null);
   const marqRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
-  const liveLayerRef = useRef<Konva.Layer>(null), lineRef = useRef<Konva.Line | null>(null), ptsRef = useRef<number[]>([]);
+  const liveLayerRef = useRef<Konva.Layer>(null), inkRef = useRef<InkRenderer | null>(null), tipLayerRef = useRef<Konva.Layer>(null), ptsRef = useRef<number[]>([]);
   const cancelLive = () => {
-    lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
+    inkRef.current?.destroy(); inkRef.current = null;
+    if (box.current) box.current.style.cursor = cursorFor(tool);
     pointer.stroking = false; pointer.damage = null;
     curRef.current = null; liveRef.current = null; marqRef.current = null; ptsRef.current = [];
   };
@@ -187,8 +189,8 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       if (tool === 'magic') onInkStart?.();
       curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool === 'marker' ? 'marker' : 'pen', color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y] };
       ptsRef.current = [x, y]; rawRef.current = { x, y };
-      lineRef.current = new Konva.Line({ points: [x, y, x + 0.01, y], stroke: cfg.color, strokeWidth: cfg.width, opacity: cfg.opacity, tension: 0.4, lineCap: 'round', lineJoin: 'round', perfectDrawEnabled: false, listening: false });
-      liveLayerRef.current?.add(lineRef.current);
+      box.current!.style.cursor = PLUS_CURSOR; // هنگام نوشتن مکان‌نما به + تبدیل می‌شود
+      inkRef.current = new InkRenderer(liveLayerRef.current!, tipLayerRef.current!, cfg, ptsRef.current);
       pointer.stroking = true; prevTip.current = null; drawTip();
     } else if (tool === 'shape') {
       curRef.current = { ...baseObj(x, y), type: 'shape', shape: cfg.shape, dx: 0, dy: 0, color: cfg.color, width: cfg.width, fill: cfg.fill, sides: cfg.sides };
@@ -230,18 +232,17 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   /** خط تا خودِ اشاره‌گر کشیده می‌شود (صاف‌کننده باعث عقب‌ماندن نوک نشود) */
   const prevTip = useRef<P2 | null>(null);
   const drawTip = () => {
-    const pts = ptsRef.current, tip = rawRef.current, line = lineRef.current;
-    if (!line || !tip) return;
-    line.points(pts.concat(tip.x, tip.y));
+    const pts = ptsRef.current, tip = rawRef.current, ink = inkRef.current;
+    if (!ink || !tip) return;
+    ink.update(tip.x, tip.y); // همین حالا رسم می‌شود، نه در فریم بعد
     // ناحیهٔ تغییرکرده (پیکسل صفحه) برای ضبط
-    const v = viewRef.current, m = (line.strokeWidth() * v.scale) / 2 + 6;
+    const v = viewRef.current, m = (cfg.width * v.scale) / 2 + 6;
     const near = pts.slice(-8).concat(tip.x, tip.y, prevTip.current?.x ?? tip.x, prevTip.current?.y ?? tip.y);
     for (let i = 0; i < near.length; i += 2) {
       const x = near[i] * v.scale + v.x, y = near[i + 1] * v.scale + v.y;
       pointer.damage = union(pointer.damage, { x0: x - m, y0: y - m, x1: x + m, y1: y + m });
     }
     prevTip.current = tip;
-    liveLayerRef.current?.batchDraw();
   };
 
   const move = (e: Konva.KonvaEventObject<PointerEvent>) => {
@@ -273,6 +274,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     }
     if (!drawing.current) return;
     drawing.current = false;
+    box.current!.style.cursor = cursorFor(tool);
     if (tool !== 'text') track(); // آخرین موقعیت اشاره‌گر هم ثبت شود
     if (tool === 'select') {
       const marq = marqRef.current;
@@ -298,7 +300,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       onTextStyle(styleOf(obj));
     } else if (isInk) {
       const c = curRef.current, pts = ptsRef.current;
-      lineRef.current?.destroy(); lineRef.current = null; liveLayerRef.current?.batchDraw();
+      inkRef.current?.destroy(); inkRef.current = null;
       curRef.current = null; ptsRef.current = []; pointer.stroking = false; pointer.damage = null;
       // نقطهٔ پایان دقیقاً زیر اشاره‌گر
       const last = rawRef.current;
@@ -508,6 +510,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
           })}
         </Layer>
         <Layer ref={liveLayerRef} name="live" listening={false} />
+        <Layer ref={tipLayerRef} name="tip" listening={false} />
         <Layer name="ui">
           {tool === 'select' && (
             <Transformer
