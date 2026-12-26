@@ -17,7 +17,7 @@ interface Base {
   id: string; x: number; y: number; rotation: number; scaleX: number; scaleY: number;
   locked?: boolean; groupId?: string;
 }
-export interface StrokeObj extends Base { type: 'stroke'; kind: 'pen' | 'marker'; color: string; width: number; opacity: number; points: number[] }
+export interface StrokeObj extends Base { type: 'stroke'; kind: 'pen' | 'marker'; color: string; width: number; opacity: number; points: number[]; smooth?: boolean /* منحنی نرم تازه؛ خط‌های قدیمی مثل قبل رسم می‌شوند */ }
 export interface ShapeObj extends Base { type: 'shape'; shape: ShapeKind; dx: number; dy: number; color: string; width: number; fill: boolean; sides: number;
   fillColor?: string; a0?: number; sweep?: number; cols?: number; rows?: number; pts?: number[]; open?: boolean }
 export interface TextObj extends Base { type: 'text'; text: string; fontSize: number; family: string; bold: boolean; italic: boolean; color: string; w?: number; align?: 'left' | 'center' | 'right' }

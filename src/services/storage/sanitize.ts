@@ -25,7 +25,7 @@ function obj(o: any): Obj | null {
   switch (o.type) {
     case 'stroke': {
       const points = nums(o.points, 400000);
-      return points && points.length >= 2 ? { ...base(o), type: 'stroke', kind: o.kind === 'marker' ? 'marker' : 'pen', color: color(o.color, '#111827'), width: Math.min(200, Math.max(0.5, num(o.width, 4))), opacity: Math.min(1, Math.max(0, num(o.opacity, 1))), points } : null;
+      return points && points.length >= 2 ? { ...base(o), type: 'stroke', kind: o.kind === 'marker' ? 'marker' : 'pen', color: color(o.color, '#111827'), width: Math.min(200, Math.max(0.5, num(o.width, 4))), opacity: Math.min(1, Math.max(0, num(o.opacity, 1))), points, ...(o.smooth === true ? { smooth: true } : {}) } : null;
     }
     case 'shape': {
       if (!SHAPES.has(o.shape)) return null;

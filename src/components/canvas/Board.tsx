@@ -14,6 +14,7 @@ import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '..
 import { baseObj, hitStroke, toLocal } from '../../utils';
 import { hitShape } from '../../utils/hit';
 import { cutStroke } from '../../utils/cut';
+import { soften } from '../../features/drawing/smoothCurve';
 import { cursorFor, PLUS_CURSOR } from '../../utils/cursors';
 import { InkRenderer } from '../../features/drawing/inkRenderer';
 import { refine } from '../../features/drawing/refine';
@@ -61,6 +62,8 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const curRef = useRef<Obj | null>(null), liveRef = useRef<Obj[] | null>(null);
   const marqRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
   const liveLayerRef = useRef<Konva.Layer>(null), inkRef = useRef<InkRenderer | null>(null), tipLayerRef = useRef<Konva.Layer>(null), ptsRef = useRef<number[]>([]);
+  const pendRef = useRef<P2 | null>(null), prevRef = useRef<P2>({ x: 0, y: 0 });
+  const inkId = useRef(-1), inkKind = useRef(''), inkStart = useRef({ t: 0, x: 0, y: 0, far: false });
   const cancelLive = () => {
     inkRef.current?.destroy(); inkRef.current = null;
     if (box.current) box.current.style.cursor = cursorFor(tool);
@@ -130,6 +133,13 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
 
   const down = (e: Konva.KonvaEventObject<PointerEvent>) => {
     const pe = e.evt;
+    // هنگام نوشتن، تماس دوم (کف دست، انگشت دیگر) خط را خراب نمی‌کند
+    if (drawing.current && isInk && pe.pointerId !== inkId.current) {
+      const palmFirst = pe.pointerType === 'pen' && inkKind.current === 'touch'; // کف دست زودتر از قلم خورده
+      const started = inkStart.current.far || performance.now() - inkStart.current.t > 250; // وگرنه زوم دوانگشتی است
+      if (!palmFirst && (started || pe.pointerType !== 'touch')) return;
+      if (palmFirst) { drawing.current = false; cancelLive(); pointers.current.clear(); }
+    }
     dragStart.current = [];
     mouseRef.current = pe.pointerType === 'mouse';
     // لمس/قلم/کلیک روی صفحهٔ دیگرِ کتاب: اول همان صفحه جاری می‌شود، بعد همین رویداد ادامه پیدا می‌کند
@@ -184,11 +194,15 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       return;
     }
     drawing.current = true;
+    inkId.current = pe.pointerId; inkKind.current = pe.pointerType;
+    inkStart.current = { t: performance.now(), x: pe.clientX, y: pe.clientY, far: false };
+    // خط با رد شدن از روی نوار ابزار یا لبهٔ تخته قطع نمی‌شود
+    try { (pe.target as Element).setPointerCapture(pe.pointerId); } catch { /* رویداد ساختگی */ }
     if (tool === 'eraser') { liveRef.current = erase(objects, x, y); setLive(liveRef.current); }
     else if (isInk) {
       if (tool === 'magic') onInkStart?.();
-      curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool === 'marker' ? 'marker' : 'pen', color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y] };
-      ptsRef.current = [x, y]; rawRef.current = { x, y };
+      curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool === 'marker' ? 'marker' : 'pen', color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y], smooth: true };
+      ptsRef.current = [x, y]; rawRef.current = { x, y }; pendRef.current = null; prevRef.current = { x, y };
       box.current!.style.cursor = PLUS_CURSOR; // هنگام نوشتن مکان‌نما به + تبدیل می‌شود
       inkRef.current = new InkRenderer(liveLayerRef.current!, tipLayerRef.current!, cfg, ptsRef.current);
       pointer.stroking = true; prevTip.current = null; drawTip();
@@ -211,16 +225,33 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     }
   };
 
-  /** افزودن نقطه به خط: همهٔ نقطه‌های میانیِ مرورگر + حذف لرزش دست (هرچه حرکت تندتر، اثر کمتر) */
+  /**
+   * افزودن نقطه: آخرین نقطه «در انتظار» می‌ماند تا همسایهٔ بعدی برسد، سپس کمی صاف و قطعی می‌شود.
+   * نوک خط همیشه تا خودِ اشاره‌گر است، پس صاف‌کردن تأخیر دیده‌شدنی ندارد.
+   */
   const addPoint = (x: number, y: number) => {
     const pts = ptsRef.current;
     if (!pts.length) return;
     rawRef.current = { x, y };
-    const lx = pts[pts.length - 2], ly = pts[pts.length - 1], s = viewRef.current.scale;
-    const d = Math.hypot(x - lx, y - ly) * s; // فاصله به پیکسل صفحه
-    if (d < 0.8) return;
-    const k = mouseRef.current ? Math.min(1, 0.3 + d / 18) : Math.min(1, 0.65 + d / 10);
-    pts.push(lx + (x - lx) * k, ly + (y - ly) * k);
+    const last = pendRef.current ?? { x: pts[pts.length - 2], y: pts[pts.length - 1] };
+    const d = Math.hypot(x - last.x, y - last.y) * viewRef.current.scale; // فاصله به پیکسل صفحه
+    if (d < 2) return;
+    const k = mouseRef.current ? Math.min(1, 0.55 + d / 12) : 1; // لرزش موس کمی بیشتر گرفته می‌شود
+    const next = { x: last.x + (x - last.x) * k, y: last.y + (y - last.y) * k };
+    const b = pendRef.current, a = prevRef.current;
+    if (b) {
+      pts.push(...soften(a.x, a.y, b.x, b.y, next.x, next.y));
+      prevRef.current = b;
+    }
+    pendRef.current = next;
+  };
+  /** نقطه‌های هنوز قطعی‌نشده تا خودِ اشاره‌گر (هم برای نمایش زنده و هم برای ذخیره، تا خط تکان نخورد) */
+  const tailPoints = () => {
+    const pts = ptsRef.current, p = pendRef.current, tip = rawRef.current;
+    const tail = p ? [p.x, p.y] : [];
+    const end = p ?? { x: pts[pts.length - 2], y: pts[pts.length - 1] };
+    if (tip && Math.hypot(tip.x - end.x, tip.y - end.y) > 0.3) tail.push(tip.x, tip.y);
+    return tail;
   };
   const stroke = (pe: PointerEvent) => {
     const r = box.current!.getBoundingClientRect();
@@ -234,10 +265,11 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const drawTip = () => {
     const pts = ptsRef.current, tip = rawRef.current, ink = inkRef.current;
     if (!ink || !tip) return;
-    ink.update(tip.x, tip.y); // همین حالا رسم می‌شود، نه در فریم بعد
+    const tail = tailPoints();
+    ink.update(tail); // همین حالا رسم می‌شود، نه در فریم بعد
     // ناحیهٔ تغییرکرده (پیکسل صفحه) برای ضبط
     const v = viewRef.current, m = (cfg.width * v.scale) / 2 + 6;
-    const near = pts.slice(-8).concat(tip.x, tip.y, prevTip.current?.x ?? tip.x, prevTip.current?.y ?? tip.y);
+    const near = pts.slice(-8).concat(tail, tip.x, tip.y, prevTip.current?.x ?? tip.x, prevTip.current?.y ?? tip.y);
     for (let i = 0; i < near.length; i += 2) {
       const x = near[i] * v.scale + v.x, y = near[i + 1] * v.scale + v.y;
       pointer.damage = union(pointer.damage, { x0: x - m, y0: y - m, x1: x + m, y1: y + m });
@@ -262,7 +294,12 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       }
     }
     if (!drawing.current) return;
-    if (isInk) stroke(pe);
+    if (isInk) {
+      if (pe.pointerId !== inkId.current) return;
+      const s = inkStart.current;
+      s.far ||= Math.hypot(pe.clientX - s.x, pe.clientY - s.y) > 24;
+      stroke(pe);
+    }
     else track();
   };
 
@@ -272,7 +309,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       pointers.current.delete(e.evt.pointerId);
       if (pointers.current.size < 2 && pinch.current) endPinch();
     }
-    if (!drawing.current) return;
+    if (!drawing.current || (isInk && e && e.evt.pointerId !== inkId.current)) return;
     drawing.current = false;
     box.current!.style.cursor = cursorFor(tool);
     if (tool !== 'text') track(); // آخرین موقعیت اشاره‌گر هم ثبت شود
@@ -299,12 +336,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       setEditing({ kind: 'text', isNew: true, obj });
       onTextStyle(styleOf(obj));
     } else if (isInk) {
-      const c = curRef.current, pts = ptsRef.current;
+      const c = curRef.current;
+      const pts = ptsRef.current.length ? ptsRef.current.concat(tailPoints()) : [];
       inkRef.current?.destroy(); inkRef.current = null;
       curRef.current = null; ptsRef.current = []; pointer.stroking = false; pointer.damage = null;
-      // نقطهٔ پایان دقیقاً زیر اشاره‌گر
-      const last = rawRef.current;
-      if (last && pts.length >= 2 && Math.hypot(last.x - pts[pts.length - 2], last.y - pts[pts.length - 1]) > 0.3) pts.push(last.x, last.y);
       if (c?.type !== 'stroke' || pts.length < 2) return;
       const r = pts.length > 2 ? refine(pts, tool === 'pen' && straighten) : null;
       if (r && r.type !== 'stroke')
@@ -448,9 +483,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   // پیگیری اشاره‌گر برای مکان‌نمای ضبط
   useEffect(() => {
     const el = box.current!;
-    const at = (e: PointerEvent) => { const r = el.getBoundingClientRect(); pointer.x = e.clientX - r.left; pointer.y = e.clientY - r.top; pointer.inside = true; };
+    const other = (e: PointerEvent) => pointer.stroking && e.pointerId !== inkId.current; // کف دست مکان‌نمای ویدئو را نمی‌پراند
+    const at = (e: PointerEvent) => { if (other(e)) return; const r = el.getBoundingClientRect(); pointer.x = e.clientX - r.left; pointer.y = e.clientY - r.top; pointer.inside = true; };
     const dn = (e: PointerEvent) => { at(e); pointer.down = true; };
-    const upd = (e: PointerEvent) => { pointer.down = false; if (e.pointerType === 'touch') pointer.inside = false; };
+    const upd = (e: PointerEvent) => { if (other(e)) return; pointer.down = false; if (e.pointerType === 'touch') pointer.inside = false; };
     const out = () => { pointer.inside = false; };
     el.addEventListener('pointermove', at); el.addEventListener('pointerdown', dn); el.addEventListener('pointerleave', out);
     window.addEventListener('pointerup', upd); window.addEventListener('pointercancel', upd);

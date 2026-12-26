@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from 'react';
 import { Group, Line, Arrow, Rect, Circle, Ellipse, Path, Text, Wedge, Shape, Image as KImage } from 'react-konva';
 import type Konva from 'konva';
+import { traceSmooth } from '../../features/drawing/smoothCurve';
 import type { ImageObj, Obj, ShapeObj, TableObj, TextObj } from '../../types';
 import { fa } from '../../utils';
 
@@ -142,7 +143,12 @@ function ObjectNodeBase({ o, draggable, hidden, h }: Props) {
     case 'stroke':
       body = (
         <Line
-          points={o.points} stroke={o.color} strokeWidth={o.width} opacity={o.opacity} tension={0.4}
+          points={o.points} stroke={o.color} strokeWidth={o.width} opacity={o.opacity} tension={o.smooth ? 0 : 0.4}
+          sceneFunc={o.smooth ? (c, shape) => {
+            c.beginPath();
+            traceSmooth(c as unknown as CanvasRenderingContext2D, o.points, 1, o.points.length / 2 - 1, true);
+            c.strokeShape(shape);
+          } : undefined}
           lineCap="round" lineJoin="round" perfectDrawEnabled={false} hitStrokeWidth={Math.max(o.width, 16)}
         />
       );
