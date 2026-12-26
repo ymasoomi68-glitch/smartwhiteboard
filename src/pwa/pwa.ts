@@ -36,7 +36,20 @@ export function initPwa() {
   });
 }
 
-export function applyUpdate() { updating = true; reg?.waiting?.postMessage({ type: 'SKIP_WAITING' }); }
+export function applyUpdate() {
+  updating = true;
+  if (reg?.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' }); else location.reload();
+}
+/** جست‌وجوی دستیِ نسخهٔ تازه (دکمهٔ تنظیمات) */
+export async function checkUpdate(): Promise<'ready' | 'latest' | 'offline' | 'unsupported'> {
+  if (!reg) return 'unsupported';
+  try { await reg.update(); } catch { return 'offline'; }
+  const w = reg.installing;
+  if (w && w.state === 'installing')
+    await new Promise<void>((done) => w.addEventListener('statechange', () => { if (w.state !== 'installing') done(); }));
+  if (reg.waiting && navigator.serviceWorker.controller) { set({ needRefresh: true }); return 'ready'; }
+  return w?.state === 'redundant' ? 'offline' : 'latest';
+}
 export async function installApp(): Promise<void> {
   if (!deferred) return;
   await deferred.prompt();

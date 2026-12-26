@@ -1,5 +1,5 @@
 import type { Obj } from '../../types';
-import { circ, ctext, fail, fd, gcd, line, ltr, num, str, tbl, txt, type Gen, type MathTool, type Params } from '../math-kit';
+import { circ, ctext, fail, fd, gcd, line, ltr, num, str, tbl, txt, mathRow, type MTok, type Gen, type MathTool, type Params } from '../math-kit';
 
 function multTable(p: Params): Gen {
   const n = Math.round(num(p, 'n', 1, 12));
@@ -50,9 +50,10 @@ function fracCalc(p: Params): Gen {
   if (m < 0) { n = -n; m = -m; }
   const g = gcd(n, m) || 1, sn = n / g, sm = m / g, whole = Math.trunc(sn / sm), rem = Math.abs(sn % sm);
   const sym = { '+': '+', '-': '−', '*': '×', '/': '÷' }[op] ?? '+';
-  const res = sm === 1 ? fd(sn) : `${fd(sn)}/${fd(sm)}`;
-  const mix = sm !== 1 && Math.abs(whole) >= 1 ? `   (${ltr(`${fd(whole)} ${fd(rem)}/${fd(sm)}`)})` : '';
-  return { objs: [txt(10, 10, ltr(`${fd(a)}/${fd(b)} ${sym} ${fd(c)}/${fd(d)} = ${res}`) + mix, { fontSize: 28 })], w: 460, h: 60 };
+  const eq: MTok[] = [{ n: a, d: b }, sym, { n: c, d }, '=', sm === 1 ? fd(sn) : { n: sn, d: sm }];
+  if (sm !== 1 && whole !== 0) eq.push('=', ...(sn < 0 ? ['−'] : []), { whole: Math.abs(whole), n: rem, d: sm });
+  const row = mathRow(10, 10, eq, 28);
+  return { objs: row.objs, w: row.w + 20, h: row.h + 24 };
 }
 
 const nf = (key: string, label: string, def: number, min: number, max: number) => ({ key, label, type: 'number' as const, def, min, max });

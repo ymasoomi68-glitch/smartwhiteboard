@@ -49,3 +49,36 @@ export function fracLabel(cx: number, y: number, n: number | string, d: number |
     ctext(cx, y + fs * 1.5, t(d), { w: fs * 3, fontSize: fs }),
   ];
 }
+
+/** بخش‌های یک عبارت ریاضی: متن ساده (عدد و علامت) یا کسر / عدد مخلوط */
+export type MTok = string | { n: number; d: number; whole?: number };
+
+/** عبارت از چپ به راست با کسرهای ایستاده؛ در عدد مخلوط، عدد صحیح سمت چپ کسر است. y لبهٔ بالای صورت است. */
+export function mathRow(x: number, y: number, toks: MTok[], fs = 24, o: Partial<TextObj> = {}) {
+  const objs: Obj[] = [], width = (s: string) => Math.max(1, s.length) * fs * 0.62, gap = fs * 0.35;
+  let cx = x;
+  const text = (s: string) => {
+    const w = width(s) + 4;
+    objs.push(ctext(cx + w / 2, y + fs * 0.75, ltr(s), { ...o, w, fontSize: fs }));
+    cx += w;
+  };
+  toks.forEach((t, i) => {
+    if (i) cx += gap;
+    if (typeof t === 'string') return text(t);
+    if (t.n < 0) { text('−'); cx += gap / 2; }
+    if (t.whole) { text(fd(t.whole)); cx += fs * 0.12; }
+    const n = fd(Math.abs(t.n)), d = fd(t.d), w = Math.max(width(n), width(d)) + fs * 0.4, m = cx + w / 2;
+    objs.push(
+      ctext(m, y, n, { ...o, w: w + 4, fontSize: fs }),
+      line(cx, y + fs * 1.45, cx + w, y + fs * 1.45, { width: 2, ...(o.color ? { color: o.color } : {}) }),
+      ctext(m, y + fs * 1.5, d, { ...o, w: w + 4, fontSize: fs }),
+    );
+    cx += w;
+  });
+  return { objs, w: cx - x, h: fs * 2.9 };
+}
+
+/** همان عبارت، با مرکز افقی cx */
+export function mathRowAt(cx: number, y: number, toks: MTok[], fs = 24, o: Partial<TextObj> = {}) {
+  return mathRow(cx - mathRow(0, 0, toks, fs).w / 2, y, toks, fs, o);
+}

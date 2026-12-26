@@ -9,7 +9,7 @@ interface Props {
   pages: Page[];
   current: number;
   books: Book[];
-  go: (i: number) => void;
+  go: (i: number) => void; goFile: (id: string) => void;
   add: () => void;
   dup: () => void;
   del: () => void;
@@ -47,7 +47,7 @@ export default function PageBar(p: Props) {
     <>
       {p.books.length > 0 && (
         <select aria-label="فایل" value={page.pdf?.id ?? ''} className="me-2 max-w-44 rounded-md bg-white/10 px-2 py-1 text-sm outline-none"
-          onChange={(e) => { const i = p.pages.findIndex((q) => (q.pdf?.id ?? '') === e.target.value); if (i >= 0) p.go(i); }}>
+          onChange={(e) => p.goFile(e.target.value)}>
           {blank >= 0 && <option value="" className="text-black">صفحه‌های تخته</option>}
           {p.books.map((b) => <option key={b.id} value={b.id} className="text-black">{b.name}</option>)}
         </select>

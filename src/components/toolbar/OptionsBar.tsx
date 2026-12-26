@@ -31,6 +31,7 @@ export default function OptionsBar({ tool, cfg, setCfg, straighten, setStraighte
       {tool === 'shape' && cfg.shape === 'polygon' && (
         <Range label="اضلاع" min={3} max={12} value={cfg.sides} onChange={(v) => setCfg({ sides: v })} />
       )}
+      {tool === 'shape' && <Chip on={cfg.regular} onClick={() => setCfg({ regular: !cfg.regular })}>منتظم</Chip>}
       {tool === 'shape' && <Chip on={cfg.fill} onClick={() => setCfg({ fill: !cfg.fill })}>رنگ داخل</Chip>}
       {tool === 'text' && (
         <>
@@ -55,7 +56,7 @@ export default function OptionsBar({ tool, cfg, setCfg, straighten, setStraighte
         <Range label="ضخامت" min={1} max={tool === 'marker' ? 50 : 24} value={cfg.width} onChange={(v) => setCfg({ width: v })} />
       )}
       {tool === 'magic' && <Chip on={false} onClick={onTrain}>آموزش دست‌خط</Chip>}
-      {tool === 'eraser' && <Chip on={cfg.eraseWhole} onClick={() => setCfg({ eraseWhole: !cfg.eraseWhole })}>{cfg.eraseWhole ? 'پاک‌کردن کل شیء' : 'پاک‌کردن بخشی از نوشته'}</Chip>}
+      {tool === 'eraser' && <Chip on={cfg.eraseWhole} onClick={() => setCfg({ eraseWhole: !cfg.eraseWhole })}>{cfg.eraseWhole ? 'پاک‌کردن کل خط' : 'پاک‌کردن بخشی از نوشته'}</Chip>}
       {tool === 'eraser' && <Range label="اندازه پاک‌کن" min={8} max={80} value={cfg.width} onChange={(v) => setCfg({ width: v })} />}
       {tool === 'marker' && <Range label="شفافیت" min={10} max={100} value={Math.round(cfg.opacity * 100)} onChange={(v) => setCfg({ opacity: v / 100 })} show={`${v100(cfg.opacity)}٪`} />}
       {tool === 'pen' && <Chip on={straighten} onClick={() => setStraighten(!straighten)}>اصلاح خودکار خط: {straighten ? 'روشن' : 'خاموش'}</Chip>}

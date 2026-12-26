@@ -18,6 +18,7 @@ import { soften } from '../../features/drawing/smoothCurve';
 import { cursorFor, PLUS_CURSOR } from '../../utils/cursors';
 import { InkRenderer } from '../../features/drawing/inkRenderer';
 import { refine } from '../../features/drawing/refine';
+import { constrain } from '../../utils/constrain';
 
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; straighten: boolean; view: View;
@@ -54,6 +55,9 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const pointers = useRef(new Map<number, P2>());
   const pinch = useRef<{ d: number; c: P2; v: View; next?: View } | null>(null);
   const penSeen = useRef(0);
+  // ابزار جابه‌جایی: کشیدن بوم دستی انجام می‌شود (کشیدنِ خودِ Konva با زوم دوانگشتی تداخل داشت)
+  const pan = useRef<{ id: number; p: P2; v: View; next?: View } | null>(null);
+  const shiftRef = useRef(false);
   const rawRef = useRef<P2 | null>(null), mouseRef = useRef(false);
   const viewRef = useRef(view); viewRef.current = view;
   const downRef = useRef<(e: Konva.KonvaEventObject<PointerEvent>) => void>(() => undefined);
@@ -108,7 +112,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         if (!hitStroke(o, l.x, l.y, rr)) return [o];
         return cfg.eraseWhole ? [] : cutStroke(o, l.x, l.y, rr);
       }
-      if (o.type === 'shape') { const l = toLocal(o, x, y); return hitShape(o, l.x, l.y, r / Math.abs(o.scaleX || 1)) ? [] : [o]; }
+      // پاک‌کن فقط دست‌نوشته‌ها را پاک می‌کند؛ شکل‌ها، متن‌ها، تصویرها و جدول‌ها می‌مانند.
+      // ink = شیءای که در اصل با قلم نوشته شده (خط صاف‌شده، عددِ قلم جادویی)
+      if (o.type === 'shape' && o.ink) { const l = toLocal(o, x, y); return hitShape(o, l.x, l.y, r / Math.abs(o.scaleX || 1)) ? [] : [o]; }
+      if (o.type !== 'text' || !o.ink) return [o];
       const n = layerRef.current?.findOne('#' + o.id);
       if (!n) return [o];
       const b = n.getClientRect({ relativeTo: stageRef.current! });
@@ -124,6 +131,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     if (next) setView(next);
   };
   const startPinch = () => {
+    pan.current = null;
     stageRef.current?.stopDrag();
     const [a, b] = [...pointers.current.values()];
     pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v: view };
@@ -169,7 +177,14 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       (document.activeElement as HTMLElement | null)?.blur(); // پایان ویرایش با کلیک بیرون؛ ساخت متن بعدی با همان کلیک
       if (tool !== 'text') return;
     }
-    if (tool === 'hand' || (pe.pointerType === 'mouse' && pe.button !== 0)) return;
+    if (pe.pointerType === 'mouse' && pe.button !== 0) return;
+    if (tool === 'hand') {
+      const st = stageRef.current!;
+      pan.current = { id: pe.pointerId, p: rel(pe), v: { scale: st.scaleX(), x: st.x(), y: st.y() } };
+      try { (pe.target as Element).setPointerCapture(pe.pointerId); } catch { /* رویداد ساختگی */ }
+      box.current!.style.cursor = 'grabbing';
+      return;
+    }
     const { x, y } = pos();
     start.current = { x, y };
     if (e.target.findAncestor('Transformer', true)) return; // کلیک روی دستگیره‌های تغییر اندازه/چرخش
@@ -221,7 +236,8 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     else if (tool === 'eraser') { liveRef.current = erase(liveRef.current ?? objects, x, y); setLive(liveRef.current); }
     else if (tool === 'shape' && curRef.current?.type === 'shape') {
       const c = { ...curRef.current, dx: x - curRef.current.x, dy: y - curRef.current.y };
-      curRef.current = c; setCur(c);
+      const k = constrain(c, cfg.regular || shiftRef.current);
+      curRef.current = { ...k }; setCur(curRef.current);
     }
   };
 
@@ -293,6 +309,15 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         return;
       }
     }
+    const h = pan.current;
+    if (h && pe.pointerId === h.id) {
+      const q = rel(pe), next = clampView({ scale: h.v.scale, x: h.v.x + q.x - h.p.x, y: h.v.y + q.y - h.p.y });
+      h.next = next;
+      stageRef.current!.setAttrs({ x: next.x, y: next.y });
+      if (pdf) setView(next, false); // صفحه‌های تازه‌دیده‌شده هم رسم شوند
+      return;
+    }
+    shiftRef.current = pe.shiftKey;
     if (!drawing.current) return;
     if (isInk) {
       if (pe.pointerId !== inkId.current) return;
@@ -307,8 +332,20 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     if (switching.current) pendingUp.current = true; // کلیک خیلی کوتاه، پیش از جاری‌شدن صفحه
     if (e?.evt.pointerType === 'touch') {
       pointers.current.delete(e.evt.pointerId);
-      if (pointers.current.size < 2 && pinch.current) endPinch();
+      if (pointers.current.size < 2 && pinch.current) {
+        const v = pinch.current.next, rest = [...pointers.current.entries()][0];
+        endPinch();
+        // پس از زوم، انگشت باقی‌مانده جابه‌جایی را ادامه می‌دهد
+        if (tool === 'hand' && v && rest) pan.current = { id: rest[0], p: rest[1], v };
+      }
     }
+    if (pan.current && e && e.evt.pointerId === pan.current.id) {
+      const next = pan.current.next;
+      pan.current = null;
+      box.current!.style.cursor = cursorFor(tool);
+      if (next) setView(next);
+    }
+    if (e) shiftRef.current = e.evt.shiftKey;
     if (!drawing.current || (isInk && e && e.evt.pointerId !== inkId.current)) return;
     drawing.current = false;
     box.current!.style.cursor = cursorFor(tool);
@@ -332,7 +369,8 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       liveRef.current = null; setLive(null);
     } else if (tool === 'text') {
       const { x, y } = start.current;
-      const obj: TextObj = { ...baseObj(x, y), type: 'text', text: '', ...styleOf(cfg) };
+      // مکان‌نما دقیقاً روی نقطهٔ کلیک: وسطِ خطِ اول هم‌ارتفاع کلیک است
+      const obj: TextObj = { ...baseObj(x, y - cfg.fontSize * 0.7), type: 'text', text: '', ...styleOf(cfg) };
       setEditing({ kind: 'text', isNew: true, obj });
       onTextStyle(styleOf(obj));
     } else if (isInk) {
@@ -343,7 +381,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
       if (c?.type !== 'stroke' || pts.length < 2) return;
       const r = pts.length > 2 ? refine(pts, tool === 'pen' && straighten) : null;
       if (r && r.type !== 'stroke')
-        onCommit([...objects, { ...baseObj(r.x, r.y), type: 'shape', shape: r.type === 'line' ? 'line' : 'ellipse', dx: r.dx, dy: r.dy, color: c.color, width: c.width, fill: false, sides: 5 }]);
+        onCommit([...objects, { ...baseObj(r.x, r.y), type: 'shape', shape: r.type === 'line' ? 'line' : 'ellipse', dx: r.dx, dy: r.dy, color: c.color, width: c.width, fill: false, sides: 5, ink: true }]);
       else {
         onCommit([...objects, { ...c, points: r ? r.points : [pts[0], pts[1], pts[0] + 0.01, pts[1]] }]);
         if (tool === 'magic') onInk?.(pageId, c.id);
@@ -433,7 +471,9 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         const oldW = e.isNew ? 0 : old.w ?? measure(old.text, old);
         if (textDir(val) !== 'rtl') return { ...t, text: val, w: undefined, align: undefined };
         const w = measure(val), dx = (oldW - w) * t.scaleX, a = (t.rotation * Math.PI) / 180;
-        return { ...t, text: val, w, align: 'right', x: t.x + dx * Math.cos(a), y: t.y + dx * Math.sin(a) };
+        let nx = t.x + dx * Math.cos(a);
+        if (e.isNew) nx = Math.max(nx, Math.min(t.x, (4 - view.x) / view.scale)); // متن تازه از لبهٔ چپ بیرون نزند
+        return { ...t, text: val, w, align: 'right', x: nx, y: t.y + dx * Math.sin(a) };
       };
       if (e.isNew) { if (val.trim()) onCommit([...objects, place()]); }
       else if (!val.trim()) onCommit(objects.filter((o) => o.id !== t.id));
@@ -515,9 +555,6 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool), background: pdf ? '#cbd5e1' : '#ffffff' }}>
       <Stage
         ref={stageRef} width={size.w} height={size.h} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
-        draggable={tool === 'hand'}
-        onDragMove={(e) => e.target === stageRef.current && pdf && setView({ ...view, x: e.target.x(), y: e.target.y() }, false)}
-        onDragEnd={(e) => e.target === stageRef.current && setView({ ...view, x: e.target.x(), y: e.target.y() })}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onPointerLeave={(e) => (tool === 'text' ? ((drawing.current = false), up(e)) : up(e))}
         onWheel={wheel}

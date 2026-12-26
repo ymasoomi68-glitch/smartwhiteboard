@@ -1,5 +1,5 @@
 import type { Obj } from '../../types';
-import { circ, ctext, fail, fd, fracLabel, gcd, lcm, ltr, num, PAL, rect, shp, str, txt, type Field, type Gen, type MathTool, type Params } from '../math-kit';
+import { circ, ctext, fail, fd, fracLabel, gcd, lcm, ltr, mathRow, type MTok, num, PAL, rect, shp, str, txt, type Field, type Gen, type MathTool, type Params } from '../math-kit';
 
 const styleF: Field = { key: 'style', label: 'نوع نمایش', type: 'select', def: 'circle', options: [{ v: 'circle', l: 'دایره‌ای' }, { v: 'rect', l: 'مستطیلی' }, { v: 'bar', l: 'نواری' }] };
 const colorF: Field = { key: 'color', label: 'رنگ', type: 'color', def: '#2563eb' };
@@ -48,7 +48,7 @@ function compare(p: Params): Gen {
   const sym = a * d > c * b ? '>' : a * d < c * b ? '<' : '=';
   const objs = [
     ...fracPic(st, a, b, 20, 10, 110, PAL[0]), ...fracLabel(20 + pw / 2, ph + 24, a, b),
-    ctext(20 + pw + 40, ph / 2 - 20, sym, { fontSize: 44, bold: true, w: 60 }),
+    ctext(20 + pw + 40, ph / 2 - 20, ltr(sym), { fontSize: 44, bold: true, w: 60 }),
     ...fracPic(st, c, d, x2, 10, 110, PAL[1]), ...fracLabel(x2 + pw / 2, ph + 24, c, d),
   ];
   return { objs, w: x2 + pw + 20, h: ph + 100 };
@@ -68,9 +68,16 @@ function addsub(p: Params): Gen {
     objs.push(...fracPic(st, n, dd, x, 10, 110, col), ...fracLabel(x + pw / 2, ph + 24, n, dd, 20));
     if (sym) objs.push(ctext(x - 35, ph / 2 - 20, sym, { fontSize: 40, w: 50 }));
   });
-  const res = R % L === 0 ? fd(R / L) : `${fd(R / g)}/${fd(L / g)}`;
-  objs.push(txt(20, ph + 100, ltr(`${fd(a)}/${fd(b)} ${sub ? '−' : '+'} ${fd(c)}/${fd(d)} = ${fd(A)}/${fd(L)} ${sub ? '−' : '+'} ${fd(C)}/${fd(L)} = ${fd(R)}/${fd(L)} = ${res}`), { fontSize: 20 }));
-  return { objs, w: 3 * (pw + 70) + 20, h: ph + 140 };
+  const op = sub ? '−' : '+';
+  const eq: MTok[] = [{ n: a, d: b }, op, { n: c, d }, '=', { n: A, d: L }, op, { n: C, d: L }, '=', { n: R, d: L }];
+  if (R % L === 0) eq.push('=', fd(R / L));
+  else {
+    if (g > 1) eq.push('=', { n: R / g, d: L / g });
+    if (R > L) eq.push('=', { whole: Math.floor(R / L), n: (R % L) / g, d: L / g });
+  }
+  const row = mathRow(20, ph + 100, eq, 22);
+  objs.push(...row.objs);
+  return { objs, w: Math.max(3 * (pw + 70) + 20, row.w + 40), h: ph + 100 + row.h + 12 };
 }
 
 export const FRACTION_TOOLS: MathTool[] = [

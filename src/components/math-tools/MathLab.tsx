@@ -63,9 +63,9 @@ export default function MathLab({ onInsert, onClose }: { onInsert: (g: Gen) => v
   const tool = MATH_TOOLS.find((t) => t.id === id)!;
   const groups = [...new Set(MATH_TOOLS.map((t) => t.group))];
   return (
-    <section aria-label="آزمایشگاه ریاضی" className="absolute bottom-2 left-2 top-2 z-20 flex w-[21rem] flex-col rounded-2xl bg-white p-3 shadow-2xl">
+    <section aria-label="ابزار ریاضی" className="absolute bottom-2 left-2 top-2 z-20 flex w-[21rem] flex-col rounded-2xl bg-white p-3 shadow-2xl">
       <header className="mb-2 flex items-center justify-between">
-        <h2 className="text-base font-bold">آزمایشگاه ریاضی</h2>
+        <h2 className="text-base font-bold">ابزار ریاضی</h2>
         <button onClick={onClose} aria-label="بستن" className="rounded-lg p-1.5 hover:bg-slate-100"><X size={18} /></button>
       </header>
       <select aria-label="ابزار" value={id} onChange={(e) => setId(e.target.value)} className="mb-3 rounded-lg border border-slate-300 px-2 py-2 text-sm">

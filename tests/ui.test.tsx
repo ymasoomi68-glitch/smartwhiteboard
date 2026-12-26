@@ -44,11 +44,11 @@ beforeAll(() => {
 afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; });
 
 describe.skipIf(!hasCanvas)('رابط کاربری (jsdom + canvas)', () => {
-  test('برنامه بالا می‌آید، همهٔ ابزارها و ۲۳ ابزار آزمایشگاه ریاضی بدون خطا باز می‌شوند', async () => {
+  test('برنامه بالا می‌آید، همهٔ ابزارها و ۲۳ ابزارِ «ابزار ریاضی» بدون خطا باز می‌شوند', async () => {
     errors = []; await mount();
     expect(q('input[aria-label="نام تخته"]')).not.toBeNull();
     for (const l of ['انتخاب', 'ماژیک', 'پاک‌کن', 'متن', 'شکل‌ها', 'جابه‌جایی', 'قلم']) await click(l);
-    await click('آزمایشگاه ریاضی'); await wait(100);
+    await click('ابزار ریاضی'); await wait(100);
     const sel = q('select[aria-label="ابزار"]') as HTMLSelectElement;
     for (const o of [...sel.options]) await act(async () => { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); });
     await click('قرار دادن روی تخته'); // آخرین ابزار (نمادها یا ماشین‌حساب) نیز بدون خطا

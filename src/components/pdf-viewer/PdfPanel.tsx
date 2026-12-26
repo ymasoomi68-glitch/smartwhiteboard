@@ -8,7 +8,7 @@ import { renderPageTask, searchPdf } from '../../services/pdf/pdfStore';
 import { downloadBlob, exportAnnotatedPdf, exportPagePdf, exportPagePng } from '../../services/export/pdfExport';
 
 interface Props {
-  books: Book[]; pages: Page[]; current: number; go: (i: number) => void;
+  books: Book[]; pages: Page[]; current: number; go: (i: number) => void; goFile: (id: string) => void;
   onImport: (f: File, progress: (m: string) => void) => Promise<string | void>;
   onDelete: (b: Book) => void; onClose: () => void;
 }
@@ -37,7 +37,7 @@ function Thumb({ id, n, ratio, active, marked, onClick }: { id: string; n: numbe
   );
 }
 
-export default function PdfPanel({ books, pages, current, go, onImport, onDelete, onClose }: Props) {
+export default function PdfPanel({ books, pages, current, go, goFile, onImport, onDelete, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null), stop = useRef({ v: false });
   const curBook = pages[current]?.pdf?.id;
   const [pick, setPick] = useState(curBook ?? books[0]?.id);
@@ -70,7 +70,7 @@ export default function PdfPanel({ books, pages, current, go, onImport, onDelete
       {books.length > 0 && book && (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pe-1">
           <div className="flex gap-1">
-            <select aria-label="کتاب" value={book.id} onChange={(e) => { stop.current.v = true; setPick(e.target.value); setRes(null); const i = pages.findIndex((p) => p.pdf?.id === e.target.value); if (i >= 0) go(i); }}
+            <select aria-label="کتاب" value={book.id} onChange={(e) => { stop.current.v = true; setPick(e.target.value); setRes(null); goFile(e.target.value); }}
               className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
               {books.map((b) => <option key={b.id} value={b.id}>{b.name} ({fa(b.pages)} صفحه)</option>)}
             </select>

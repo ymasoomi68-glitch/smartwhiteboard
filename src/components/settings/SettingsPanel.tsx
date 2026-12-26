@@ -4,7 +4,7 @@ import { X, Plus, Pencil, Trash2, Download, Upload, HardDrive, ShieldCheck } fro
 import { listProjects, type ProjectMeta } from '../../services/storage/projects';
 import { createBackup, inspectBackup, restoreBackup, BACKUP_EXT, type Parsed } from '../../services/storage/backup';
 import { readUsage, requestPersist, type Usage } from '../../services/storage/usage';
-import { applyUpdate, cacheExtra, installApp, usePwa } from '../../pwa/pwa';
+import { applyUpdate, cacheExtra, checkUpdate, installApp, usePwa } from '../../pwa/pwa';
 import { fa, safeName } from '../../utils';
 import { fmtDate, fmtSize } from '../../utils/format';
 
@@ -149,7 +149,6 @@ export default function SettingsPanel(p: Props) {
               {pwa.canInstall && <button className={`${btn} bg-accent text-white hover:bg-accent`} onClick={() => installApp()}>نصب برنامه روی این دستگاه</button>}
               {!pwa.installed && !pwa.canInstall && /iphone|ipad/i.test(navigator.userAgent) && <p className="text-xs text-slate-600">برای نصب در iPhone/iPad: دکمهٔ «اشتراک‌گذاری» را بزنید و «Add to Home Screen» را انتخاب کنید.</p>}
               {pwa.installed && <p className="text-xs text-green-700">برنامه نصب شده است.</p>}
-              {pwa.needRefresh && <button className={btn} onClick={applyUpdate}>نسخهٔ جدید آماده است؛ به‌روزرسانی</button>}
               <p className="text-xs text-slate-500">ضبط، تخته، ابزارهای ریاضی و PDFهای ذخیره‌شده پس از بارگذاری اول بدون اینترنت کار می‌کنند. انتخاب صفحهٔ نمایش و ضبط صدا به مرورگر و اجازه‌های آن وابسته است.</p>
             </div>
 
@@ -167,6 +166,15 @@ export default function SettingsPanel(p: Props) {
           </>
         )}
       </div>
+
+      <footer className="mt-2 flex items-center justify-between gap-2 border-t border-slate-200 pt-2">
+        <span className="text-xs text-slate-500">نسخهٔ برنامه: <b dir="ltr" className="text-slate-700">{__APP_VERSION__.replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[+d])}</b></span>
+        {pwa.needRefresh
+          ? <button className={`${btn} bg-accent text-white hover:bg-accent`} onClick={applyUpdate}>نصب نسخهٔ جدید</button>
+          : <button disabled={busy} className={btn} onClick={() => run('در حال بررسی نسخهٔ جدید…', async () => ({
+              ready: 'نسخهٔ جدید آماده است.', latest: 'برنامه به‌روز است.', offline: 'بررسی ممکن نشد؛ اتصال اینترنت را بررسی کنید.', unsupported: 'بروزرسانی در این مرورگر یا حالت توسعه در دسترس نیست.',
+            })[await checkUpdate()])}>بروزرسانی</button>}
+      </footer>
     </section>
   );
 }

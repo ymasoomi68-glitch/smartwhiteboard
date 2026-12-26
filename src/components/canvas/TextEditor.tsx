@@ -39,7 +39,7 @@ export default function TextEditor(p: Props) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const dir = textDir(v);
   const free = p.width === undefined;
-  const width = free ? Math.max(160, measureText(v, p.fontSize, p.family, p.bold, p.italic) + 8) : p.width;
+  const width = free ? Math.max(p.fontSize * 1.5, measureText(v, p.fontSize, p.family, p.bold, p.italic) + 8) : p.width;
   const rows = v.split('\n').length;
   return (
     <textarea
@@ -54,7 +54,7 @@ export default function TextEditor(p: Props) {
         if (e.key === 'Escape' || (p.single && e.key === 'Enter') || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); finish(); }
       }}
       style={{
-        position: 'absolute', left: free && dir === 'rtl' && p.right !== undefined ? p.right - width! : p.left, top: p.top, width,
+        position: 'absolute', left: free && dir === 'rtl' && p.right !== undefined ? Math.max(0, p.right - width!) : p.left, top: p.top, width,
         height: free ? Math.max(1.6, rows * 1.4 + 0.2) * p.fontSize : p.height, minHeight: p.fontSize * 1.6,
         overflow: 'hidden', whiteSpace: free ? 'pre' : undefined,
         fontSize: p.fontSize, fontFamily: `${p.family}, Vazirmatn, sans-serif`, color: p.color,

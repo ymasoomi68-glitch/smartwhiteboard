@@ -27,6 +27,7 @@ function swPlugin(): Plugin {
 export default defineConfig({
   base: process.env.VITE_BASE ?? './',
   plugins: [react(), swPlugin()],
+  define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) },
   // FFmpeg.wasm با worker خودش کار می‌کند و نباید پیش‌بسته‌بندی شود
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
   build: {

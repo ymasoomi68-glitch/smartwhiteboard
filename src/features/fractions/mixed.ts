@@ -1,5 +1,5 @@
 import type { Obj } from '../../types';
-import { ctext, fail, fd, ltr, num, PAL, str, type Field, type Gen, type MathTool, type Params } from '../math-kit';
+import { fail, fd, mathRowAt, type MTok, num, PAL, str, type Field, type Gen, type MathTool, type Params } from '../math-kit';
 import { fracPic } from './fractions';
 
 const nf = (key: string, label: string, def: number, min: number, max: number): Field => ({ key, label, type: 'number', def, min, max });
@@ -18,9 +18,11 @@ function mixed(p: Params): Gen {
     objs.push(...fracPic(st, i < whole ? d : n, d, x, y, size, PAL[i < whole ? 0 : 1]));
   }
   const rows = Math.ceil(count / perRow), H = 10 + rows * (ch + gap);
-  const mix = n > 0 ? `${whole > 0 ? fd(whole) + ' ' : ''}${fd(n)}/${fd(d)}` : fd(whole);
-  objs.push(ctext(20 + (Math.min(count, perRow) * (cw + gap)) / 2, H + 6, ltr(`${mix} = ${fd(total)}/${fd(d)}`), { fontSize: 26, w: 360 }));
-  return { objs, w: 40 + Math.min(count, perRow) * (cw + gap), h: H + 50 };
+  const left: MTok = n > 0 ? { whole, n, d } : fd(whole);
+  const mid = 20 + (Math.min(count, perRow) * (cw + gap)) / 2;
+  const row = mathRowAt(mid, H + 6, [left, '=', { n: total, d }], 26);
+  objs.push(...row.objs);
+  return { objs, w: Math.max(40 + Math.min(count, perRow) * (cw + gap), mid + row.w / 2 + 10), h: H + row.h + 16 };
 }
 
 export const MIXED_TOOLS: MathTool[] = [{

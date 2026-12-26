@@ -34,7 +34,7 @@ export function useMagicPen(o: Opts) {
         const x0 = Math.min(...l.map((g) => g.box.x0)), y0 = Math.min(...l.map((g) => g.box.y0)), y1 = Math.max(...l.map((g) => g.box.y1));
         const tall = Math.max(...l.filter((g) => g.label !== '۰').map((g) => g.box.y1 - g.box.y0), 32);
         const fontSize = Math.round(Math.min(400, Math.max(14, (tall * 1.3) / scale)));
-        return { ...baseObj(x0 / scale, (y0 + y1) / 2 / scale - fontSize * 0.7), type: 'text', text: ltr(compose(l.map((g) => g.label))), fontSize, family: 'Vazirmatn', bold: false, italic: false, color };
+        return { ...baseObj(x0 / scale, (y0 + y1) / 2 / scale - fontSize * 0.7), type: 'text', text: ltr(compose(l.map((g) => g.label))), fontSize, family: 'Vazirmatn', bold: false, italic: false, color, ink: true };
       });
       return [...objs.filter((q) => !ids.includes(q.id)), ...texts];
     });

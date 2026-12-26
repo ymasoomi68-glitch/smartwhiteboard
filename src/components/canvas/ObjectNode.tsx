@@ -91,11 +91,13 @@ function ShapeView({ o }: { o: ShapeObj }) {
     case 'angle': {
       const L = Math.hypot(dx, dy) || 1, a = Math.atan2(dy, dx), r = L * 0.28, arc: number[] = [];
       for (let i = 0; i <= 24; i++) { const t = (a * i) / 24; arc.push(r * Math.cos(t), r * Math.sin(t)); }
-      const deg = Math.round((Math.abs(a) * 180) / Math.PI), mid = a / 2;
+      const deg = Math.round((Math.abs(a) * 180) / Math.PI), mid = a / 2, q = Math.min(22, L * 0.2);
       return (
         <>
           <Line points={[L, 0, 0, 0, dx, dy]} {...common} />
-          <Line points={arc} {...common} />
+          {deg === 90
+            ? <Line points={[q, 0, q, Math.sign(dy) * q, 0, Math.sign(dy) * q]} {...common} />
+            : <Line points={arc} {...common} />}
           <Text x={L * 0.45 * Math.cos(mid) - 14} y={L * 0.45 * Math.sin(mid) - 9} text={`${fa(deg)}°`} fontSize={18} fill={o.color} />
         </>
       );

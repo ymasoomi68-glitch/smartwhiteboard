@@ -36,8 +36,15 @@ import { loadImageFile } from './utils/image';
 import { safeName } from './utils';
 
 const HIST_MAX = 100;
+/** جای آخرِ کاربر در هر فایل (صفحه، اسکرول و زوم)، جدا برای هر پروژه */
+type Places = { views: Record<string, View>; last: Record<string, string> };
+const loadPlaces = async (id: string): Promise<Places> => {
+  const p = await kvGet<Partial<Places>>('places:' + id).catch(() => undefined);
+  const ok = (v: View) => !!v && [v.x, v.y, v.scale].every(Number.isFinite) && v.scale > 0;
+  return { views: Object.fromEntries(Object.entries(p?.views ?? {}).filter(([, v]) => ok(v))), last: p?.last ?? {} };
+};
 type Hist = { past: Obj[][]; future: Obj[][] };
-const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5, eraseWhole: false };
+const TXT = { fontSize: 28, family: 'Vazirmatn', bold: false, italic: false, fill: false, shape: 'rect' as const, sides: 5, eraseWhole: false, regular: false };
 const STRAIGHTEN_KEY = 'smartwb.straighten';
 const DEFAULT_CFG: Record<Tool, ToolCfg> = {
   select: { color: '#111827', width: 1, opacity: 1, ...TXT },
@@ -98,7 +105,10 @@ export default function App() {
 
   useEffect(() => {
     loadInitial()
-      .then((r) => { projectIdRef.current = r.id; setProjectId(r.id); setDoc(r.doc); })
+      .then(async (r) => {
+        const pl = await loadPlaces(r.id);
+        lastRef.current = pl.last; projectIdRef.current = r.id; setProjectId(r.id); setViews(pl.views); setDoc(r.doc);
+      })
       .catch(() => { setDoc(newDoc()); setStatus('error'); setErrorText('ذخیره‌سازی مرورگر در دسترس نیست'); });
   }, []);
   // تنظیمات ابزارها (رنگ، ضخامت، …) ماندگار می‌شود
@@ -115,6 +125,9 @@ export default function App() {
     return () => window.removeEventListener('pointerdown', f);
   }, []);
 
+  const lastRef = useRef<Record<string, string>>({});
+  const placesRef = useRef<{ id: string; views: Record<string, View> } | null>(null);
+  const savePlaces = () => { const p = placesRef.current; if (p) kvSet('places:' + p.id, { views: p.views, last: lastRef.current }).catch(() => undefined); };
   const first = useRef(true);
   const docRef = useRef<Doc | null>(null), dirty = useRef(false);
   const deferred = useRef(0);
@@ -132,19 +145,21 @@ export default function App() {
     }
   };
   /** بارگذاری یک پروژه در برنامه؛ ذخیرهٔ بی‌دلیل را رد می‌کند */
-  const adopt = (id: string, d: Doc) => {
+  const adopt = async (id: string, d: Doc) => {
+    const pl = await loadPlaces(id);
+    lastRef.current = pl.last; placesRef.current = null;
     projectIdRef.current = id; setProjectId(id);
     first.current = true; docRef.current = d; dirty.current = false;
-    hist.current = {}; setViews({}); setSel([]); setDoc(d); setStatus('saved');
+    hist.current = {}; setViews(pl.views); setSel([]); setDoc(d); setStatus('saved');
   };
   const switchProject = async (id: string) => {
     if (id === projectIdRef.current) return;
     await flush(true);
     const d = await loadProject(id);
     if (!d) { await showAlert('پروژه پیدا نشد.'); return; }
-    await setCurrentProject(id); adopt(id, d); setProjVer((v) => v + 1);
+    await setCurrentProject(id); await adopt(id, d); setProjVer((v) => v + 1);
   };
-  const newProject = async () => { await flush(true); const c = await createProject('پروژهٔ جدید'); await setCurrentProject(c.id); adopt(c.id, c.doc); setProjVer((v) => v + 1); };
+  const newProject = async () => { await flush(true); const c = await createProject('پروژهٔ جدید'); await setCurrentProject(c.id); await adopt(c.id, c.doc); setProjVer((v) => v + 1); };
   const renameProj = async (id: string, name: string) => {
     if (id === projectIdRef.current) setDoc((d) => d && { ...d, name }); else await renameProject(id, name);
     setProjVer((v) => v + 1);
@@ -154,15 +169,15 @@ export default function App() {
       await flush(true);
       let next = (await listProjects()).find((m) => m.id !== id), nd = next ? await loadProject(next.id) : null, nid = next?.id ?? '';
       if (!nd) { const c = await createProject('تخته بدون نام'); nid = c.id; nd = c.doc; }
-      await deleteProject(id); await setCurrentProject(nid); adopt(nid, nd);
+      await deleteProject(id); await setCurrentProject(nid); await adopt(nid, nd);
     } else await deleteProject(id);
     setProjVer((v) => v + 1);
   };
   const restored = async (cid: string | null) => {
-    if (cid) { const d = await loadProject(cid); if (d) { await setCurrentProject(cid); adopt(cid, d); } }
+    if (cid) { const d = await loadProject(cid); if (d) { await setCurrentProject(cid); await adopt(cid, d); } }
     setProjVer((v) => v + 1);
   };
-  const wipe = async () => { dirty.current = false; docRef.current = null; await wipeAll(); location.reload(); };
+  const wipe = async () => { placesRef.current = null; dirty.current = false; docRef.current = null; await wipeAll(); location.reload(); };
   useEffect(() => {
     if (!doc) return;
     if (first.current) { first.current = false; return; }
@@ -174,8 +189,8 @@ export default function App() {
   }, [doc]);
   // ذخیرهٔ فوری هنگام بستن یا پنهان‌شدن تب، تا آخرین تغییر از دست نرود
   useEffect(() => {
-    const f = () => { if (document.visibilityState === 'hidden') flush(true); };
-    const g = () => { flush(true); };
+    const f = () => { if (document.visibilityState === 'hidden') { flush(true); savePlaces(); } };
+    const g = () => { flush(true); savePlaces(); };
     document.addEventListener('visibilitychange', f);
     window.addEventListener('pagehide', g);
     return () => { document.removeEventListener('visibilitychange', f); window.removeEventListener('pagehide', g); };
@@ -249,6 +264,16 @@ export default function App() {
     setViews((s) => ({ ...s, [viewKey]: { ...f, y: f.y - slot.top * f.scale } }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewKey]);
+  const pageKey = page?.id, fileKey = page?.pdf?.id ?? '';
+  useEffect(() => {
+    const id = projectIdRef.current;
+    if (!pageKey || !id) return;
+    lastRef.current[fileKey] = pageKey;
+    placesRef.current = { id, views };
+    const t = setTimeout(savePlaces, 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [views, pageKey, projectId]);
   const h = page ? (hist.current[page.id] ??= { past: [], future: [] }) : null;
 
   if (!doc || !page || !h) return <div className="flex h-full items-center justify-center">در حال بارگذاری…</div>;
@@ -288,6 +313,14 @@ export default function App() {
       });
     }
     setDoc((d) => d && { ...d, current: i });
+  };
+  /** رفتن به یک فایل: همان صفحه، اسکرول و زومی که آخرین بار بود */
+  const goFile = (key: string) => {
+    const same = (p: Page) => (p.pdf?.id ?? '') === key;
+    const at = doc.pages.findIndex((p) => same(p) && p.id === lastRef.current[key]);
+    if (at >= 0 && (!key || views['book:' + key])) return setDoc((d) => d && { ...d, current: at });
+    const i = at >= 0 ? at : doc.pages.findIndex(same);
+    if (i >= 0) goPage(i);
   };
   const resetZoom = () => {
     if (!page.pdf || !slot) return setView({ x: 0, y: 0, scale: 1 });
@@ -452,12 +485,12 @@ export default function App() {
               setCfgs((s) => ({ ...s, [k]: { ...s[k], ...c } }));
             }} />
           {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
-          {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={goPage} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
+          {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={goPage} goFile={goFile} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {panel === 'settings' && projectId && <SettingsPanel currentId={projectId} version={projVer} onClose={() => setPanel(null)} onSwitch={switchProject} onNew={newProject} onRename={renameProj} onDelete={deleteProj} onRestored={restored} onWipe={wipe} />}
           {panel === 'rec' && <RecordingPanel onFrame={setFrame} store={recorder.store} rec={recorder.rec} version={recVersion} focusId={recFocus} onClose={() => setPanel(null)} />}
           <RecorderBar store={recorder.store} rec={recorder.rec} />
           {convert && <Mp4Convert blob={convert.blob} meta={convert.meta} onClose={(id) => { setConvert(null); setRecFocus(id); setRecVersion((v) => v + 1); setPanel('rec'); }} />}
-          <PwaBanner />
+          <PwaBanner busy={recStatus !== 'idle'} />
           {magic.ui}
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
@@ -476,7 +509,7 @@ export default function App() {
       </div>
       {layout === 'phone' && <Toolbar layout="phone" tool={tool} setTool={setTool} onImage={() => fileRef.current?.click()} onTable={addTable} />}
       <PageBar compact={layout !== 'wide'}
-        pages={doc.pages} current={doc.current} books={doc.books ?? []} go={goPage}
+        pages={doc.pages} current={doc.current} books={doc.books ?? []} go={goPage} goFile={goFile}
         add={() => setDoc({ ...doc, pages: [...doc.pages, newPage(`صفحه ${(doc.pages.filter((p) => !p.pdf).length + 1).toLocaleString('fa-IR')}`)], current: doc.pages.length })}
         dup={() => {
           const copyP = { ...page, id: uid(), name: `${page.name} (کپی)`, objects: page.objects.map((o) => ({ ...o, id: uid() })) };

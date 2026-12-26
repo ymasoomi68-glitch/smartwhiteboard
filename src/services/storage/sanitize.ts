@@ -34,10 +34,11 @@ function obj(o: any): Obj | null {
       for (const k of ['a0', 'sweep', 'cols', 'rows']) if (isNum(o[k])) r[k] = o[k];
       if (o.pts !== undefined) { const p = nums(o.pts, 5000); if (p) r.pts = p; }
       if (o.open === true) r.open = true;
+      if (o.ink === true) r.ink = true;
       return r as Obj;
     }
     case 'text':
-      return { ...base(o), type: 'text', text: str(o.text, 20000), fontSize: Math.min(400, Math.max(6, num(o.fontSize, 28))), family: FONTS.includes(o.family) ? o.family : 'Vazirmatn', bold: o.bold === true, italic: o.italic === true, color: color(o.color, '#111827'), ...(isNum(o.w) ? { w: o.w } : {}), ...(['left', 'center', 'right'].includes(o.align) ? { align: o.align } : {}) };
+      return { ...base(o), type: 'text', text: str(o.text, 20000), fontSize: Math.min(400, Math.max(6, num(o.fontSize, 28))), family: FONTS.includes(o.family) ? o.family : 'Vazirmatn', bold: o.bold === true, italic: o.italic === true, color: color(o.color, '#111827'), ...(isNum(o.w) ? { w: o.w } : {}), ...(['left', 'center', 'right'].includes(o.align) ? { align: o.align } : {}), ...(o.ink === true ? { ink: true } : {}) };
     case 'image':
       return typeof o.src === 'string' && o.src.length < 40_000_000 && IMG.test(o.src) ? { ...base(o), type: 'image', src: o.src, w: Math.max(1, num(o.w, 100)), h: Math.max(1, num(o.h, 100)) } : null;
     case 'table': {

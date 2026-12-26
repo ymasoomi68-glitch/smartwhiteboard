@@ -70,7 +70,6 @@ const typeName = (d: number) => (d < 90 ? 'زاویهٔ حاده' : d === 90 ? '
 function angle(p: Params): Gen {
   const d = Math.round(num(p, 'deg', 1, 180)), L = 170, r = (d * Math.PI) / 180, ox = 30, oy = L + 30;
   const objs: Obj[] = [shp('angle', ox, oy, L * Math.cos(r), -L * Math.sin(r), { color: '#2563eb', width: 3 })];
-  if (d === 90) objs.push(poly([ox, oy - 22, ox + 22, oy - 22, ox + 22, oy], { open: true, color: INKC, width: 1.5 }));
   objs.push(txt(ox, oy + 24, typeName(d), { fontSize: 22, bold: true }));
   return { objs, w: L + 80, h: oy + 70 };
 }
