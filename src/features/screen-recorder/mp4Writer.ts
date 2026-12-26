@@ -13,51 +13,54 @@ export async function canWriteMp4(c: Mp4Config): Promise<boolean> {
   try {
     if (typeof VideoEncoder === 'undefined' || !(await VideoEncoder.isConfigSupported(videoConfig(c))).supported) return false;
     if (!c.audio) return true;
-    if (typeof AudioEncoder === 'undefined' || !('MediaStreamTrackProcessor' in window)) return false;
+    if (typeof AudioEncoder === 'undefined' || typeof AudioWorkletNode === 'undefined' || typeof Worker === 'undefined') return false;
     return !!(await AudioEncoder.isConfigSupported(audioConfig(c))).supported;
   } catch { return false; }
+}
+
+/** صدا: Worklet (رشتهٔ صوتی) → Worker (کدگذار). رشتهٔ اصلی فقط بسته‌های آماده را در فایل می‌گذارد. */
+export interface AudioTap { node: AudioWorkletNode; worker: Worker }
+export async function createAudioTap(actx: AudioContext, audioKbps: number): Promise<AudioTap> {
+  await actx.audioWorklet.addModule(new URL(`${import.meta.env.BASE_URL}pcm-worklet.js`, document.baseURI).href);
+  const node = new AudioWorkletNode(actx, 'pcm-tap', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
+  const worker = new Worker(new URL('./audioWorker.ts', import.meta.url), { type: 'module' });
+  const link = new MessageChannel();
+  worker.postMessage({ config: audioConfig({ audioKbps } as Mp4Config), port: link.port2 }, [link.port2]);
+  node.port.postMessage({ port: link.port1 }, [link.port1]);
+  return { node, worker };
 }
 
 export class Mp4Writer {
   private muxer: Muxer<ArrayBufferTarget>;
   private video: VideoEncoder;
-  private audio?: AudioEncoder;
-  private reader?: ReadableStreamDefaultReader<AudioData>;
-  private next = 0; private lastKey = -Infinity; private audioUs = 0; private closed = false;
-  paused = false;
+  private next = 0; private lastKey = -Infinity; private closed = false;
+  private audioDone?: Promise<void>;
 
-  constructor(private c: Mp4Config, onBytes: (n: number) => void, onError: () => void, track?: MediaStreamTrack) {
+  constructor(private c: Mp4Config, onBytes: (n: number) => void, onError: () => void, private tap?: AudioTap) {
     this.muxer = new Muxer({
       target: new ArrayBufferTarget(), fastStart: 'in-memory', firstTimestampBehavior: 'offset',
       video: { codec: 'avc', width: c.width, height: c.height },
-      ...(c.audio && track ? { audio: { codec: 'aac' as const, numberOfChannels: 1, sampleRate: SHAD_RATE } } : {}),
+      ...(tap ? { audio: { codec: 'aac' as const, numberOfChannels: 1, sampleRate: SHAD_RATE } } : {}),
     });
     this.video = new VideoEncoder({
       output: (chunk, meta) => { this.muxer.addVideoChunk(chunk, meta); onBytes(chunk.byteLength); },
       error: onError,
     });
     this.video.configure(videoConfig(c));
-    if (c.audio && track) {
-      this.audio = new AudioEncoder({
-        // زمان صدا پشت‌سرهم شمرده می‌شود تا مکث‌ها در فایل فاصله نیندازند
-        output: (chunk, meta) => { this.muxer.addAudioChunk(chunk, meta, this.audioUs); this.audioUs += chunk.duration ?? (1024e6 / SHAD_RATE); onBytes(chunk.byteLength); },
-        error: onError,
-      });
-      this.audio.configure(audioConfig(c));
-      const Processor = (window as unknown as { MediaStreamTrackProcessor: new (o: { track: MediaStreamTrack }) => { readable: ReadableStream<AudioData> } }).MediaStreamTrackProcessor;
-      this.reader = new Processor({ track }).readable.getReader();
-      void this.pump();
-    }
+    if (tap) this.audioDone = new Promise((resolve) => {
+      tap.worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.done) resolve();
+        else if (m.error) { resolve(); onError(); }
+        else { this.muxer.addAudioChunkRaw(m.data, m.type, m.timestamp, m.duration, m.meta); onBytes(m.data.byteLength); }
+      };
+      tap.worker.onerror = () => { resolve(); onError(); };
+    });
   }
 
-  private async pump() {
-    for (;;) {
-      const { value, done } = await this.reader!.read().catch(() => ({ value: undefined, done: true }));
-      if (done || !value) return;
-      if (!this.paused && !this.closed && this.audio?.state === 'configured') this.audio.encode(value);
-      value.close();
-    }
-  }
+  private send(cmd: 'pause' | 'resume' | 'stop') { this.tap?.node.port.postMessage({ cmd }); }
+  pause() { this.send('pause'); }
+  resume() { this.send('resume'); }
 
   /** فریم‌های لازم تا زمان seconds را از بوم می‌سازد (نرخ ثابت) */
   frame(canvas: HTMLCanvasElement, seconds: number) {
@@ -76,9 +79,10 @@ export class Mp4Writer {
 
   async finish(): Promise<Blob> {
     this.closed = true;
-    void this.reader?.cancel().catch(() => undefined);
+    this.send('stop');
+    // اگر صدا پاسخ ندهد (مثلاً AudioContext متوقف شده)، تصویر از دست نرود
+    if (this.audioDone) await Promise.race([this.audioDone, new Promise((r) => setTimeout(r, 4000))]);
     await this.video.flush();
-    if (this.audio) await this.audio.flush();
     this.muxer.finalize();
     this.dispose();
     return new Blob([this.muxer.target.buffer], { type: 'video/mp4' });
@@ -86,8 +90,8 @@ export class Mp4Writer {
 
   dispose() {
     this.closed = true;
-    void this.reader?.cancel().catch(() => undefined);
     if (this.video.state !== 'closed') this.video.close();
-    if (this.audio && this.audio.state !== 'closed') this.audio.close();
+    this.tap?.worker.terminate();
+    this.tap?.node.disconnect();
   }
 }

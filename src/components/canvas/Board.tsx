@@ -50,7 +50,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const start = useRef({ x: 0, y: 0 });
   const dragStart = useRef<{ id: string; x: number; y: number }[]>([]);
   const pointers = useRef(new Map<number, P2>());
-  const pinch = useRef<{ d: number; c: P2; v: View } | null>(null);
+  const pinch = useRef<{ d: number; c: P2; v: View; next?: View } | null>(null);
   const penSeen = useRef(0);
   const rawRef = useRef<P2 | null>(null), mouseRef = useRef(false);
   const viewRef = useRef(view); viewRef.current = view;
@@ -112,9 +112,18 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   };
 
   const rel = (pe: PointerEvent): P2 => { const r = box.current!.getBoundingClientRect(); return { x: pe.clientX - r.left, y: pe.clientY - r.top }; };
+  /** پایان زوم دوانگشتی: نمای نهایی یک بار به React داده می‌شود */
+  const endPinch = () => {
+    const next = pinch.current?.next;
+    pinch.current = null;
+    if (next) setView(next);
+  };
   const startPinch = () => {
+    stageRef.current?.stopDrag();
     const [a, b] = [...pointers.current.values()];
     pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v: view };
+    const st = stageRef.current; // نمای واقعی بوم (اگر همین الان با ابزار دست کشیده شده باشد)
+    if (st) pinch.current.v = { scale: st.scaleX(), x: st.x(), y: st.y() };
   };
 
   const down = (e: Konva.KonvaEventObject<PointerEvent>) => {
@@ -244,7 +253,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         const ns = clampScale(p0.v.scale * (Math.hypot(a.x - b.x, a.y - b.y) / p0.d));
         const wx = (p0.c.x - p0.v.x) / p0.v.scale, wy = (p0.c.y - p0.v.y) / p0.v.scale;
         const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
-        setView(clampView({ scale: ns, x: cx - wx * ns, y: cy - wy * ns }));
+        // هنگام حرکت انگشت‌ها فقط خود بوم جابه‌جا/بزرگ می‌شود (بدون ساختن دوبارهٔ برنامه)
+        const next = clampView({ scale: ns, x: cx - wx * ns, y: cy - wy * ns });
+        p0.next = next;
+        stageRef.current!.setAttrs({ scaleX: next.scale, scaleY: next.scale, x: next.x, y: next.y });
         return;
       }
     }
@@ -257,7 +269,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
     if (switching.current) pendingUp.current = true; // کلیک خیلی کوتاه، پیش از جاری‌شدن صفحه
     if (e?.evt.pointerType === 'touch') {
       pointers.current.delete(e.evt.pointerId);
-      if (pointers.current.size < 2) pinch.current = null;
+      if (pointers.current.size < 2 && pinch.current) endPinch();
     }
     if (!drawing.current) return;
     drawing.current = false;
@@ -462,13 +474,13 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   }), []);
   const shown = live ?? objects;
   return (
-    <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool) }}>
+    <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool), background: pdf ? '#cbd5e1' : '#ffffff' }}>
       <Stage
         ref={stageRef} width={size.w} height={size.h} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
         draggable={tool === 'hand'}
         onDragMove={(e) => e.target === stageRef.current && pdf && setView({ ...view, x: e.target.x(), y: e.target.y() }, false)}
         onDragEnd={(e) => e.target === stageRef.current && setView({ ...view, x: e.target.x(), y: e.target.y() })}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onPointerLeave={(e) => (tool === 'text' ? ((drawing.current = false), up(e)) : up(e))}
         onWheel={wheel}
       >

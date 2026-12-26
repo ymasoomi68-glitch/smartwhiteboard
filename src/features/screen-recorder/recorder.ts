@@ -1,7 +1,7 @@
 import type Konva from 'konva';
 import { AUDIO_KBPS, type RecSettings } from './settings';
 import { videoSize } from './aspect';
-import { canWriteMp4, Mp4Writer, SHAD_RATE, type Mp4Config } from './mp4Writer';
+import { canWriteMp4, createAudioTap, Mp4Writer, type AudioTap, SHAD_RATE, type Mp4Config } from './mp4Writer';
 import { drawCursor, type CursorInfo } from './cursor';
 import { pointer, union, type Rect } from './pointer';
 export type { CursorInfo };
@@ -63,7 +63,7 @@ export class TeachingRecorder {
   };
 
   /** MP4 مستقیم (آمادهٔ شاد)؛ اگر مرورگر نتواند: WebM و تبدیل خودکار */
-  private direct: Mp4Config | null = null; private writer?: Mp4Writer; private wantMp4 = false;
+  private direct: Mp4Config | null = null; private writer?: Mp4Writer; private tap?: AudioTap; private wantMp4 = false;
 
   constructor(private o: Opts) {}
   get state() { return this.st; }
@@ -104,7 +104,14 @@ export class TeachingRecorder {
           this.mic = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: cfg.deviceId ? { exact: cfg.deviceId } : undefined, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
         } catch (e) { throw new Error(errMsg(e, true)); }
       }
-      if (this.cancelled) return;
+      if (this.mic) {
+        this.actx = new AudioContext(this.direct ? { sampleRate: SHAD_RATE } : undefined); void this.actx.resume();
+        if (this.direct) {
+          try { this.tap = await createAudioTap(this.actx, AUDIO_KBPS); }
+          catch { this.direct = null; this.wantMp4 = true; this.mime = pickMime('webm'); } // مسیر قبلی: WebM و سپس تبدیل
+        }
+      }
+      if (this.cancelled) { this.tap?.worker.terminate(); this.tap = undefined; return; }
       // شمارش معکوس ۳ ثانیه‌ای؛ تا آن موقع چیزی ضبط نمی‌شود و می‌توان لغو کرد
       for (let c = 3; c > 0; c--) {
         this.set({ count: c });
@@ -126,19 +133,19 @@ export class TeachingRecorder {
     const out = this.direct ? new MediaStream() : this.canvas.captureStream(this.cfg.fps);
 
     let hasMic = false;
-    if (this.mic) {
-      this.actx = new AudioContext(this.direct ? { sampleRate: SHAD_RATE } : undefined); void this.actx.resume();
+    if (this.mic && this.actx) {
       const src = this.actx.createMediaStreamSource(this.mic), dest = this.actx.createMediaStreamDestination();
       dest.channelCount = 1;
       this.gain = this.actx.createGain(); this.analyser = this.actx.createAnalyser(); this.analyser.fftSize = 512;
       src.connect(this.gain); this.gain.connect(dest); this.gain.connect(this.analyser);
       dest.stream.getAudioTracks().forEach((t) => out.addTrack(t));
+      if (this.tap) this.gain.connect(this.tap.node);
       hasMic = true;
     }
     const failed = () => { this.set({ error: 'خطا در ضبط؛ ضبط متوقف شد.' }); this.stop(); };
     if (this.direct) {
       let bytes = 0;
-      this.writer = new Mp4Writer(this.direct, (n) => { bytes += n; this.st.bytes = bytes; }, failed, out.getAudioTracks()[0]);
+      this.writer = new Mp4Writer(this.direct, (n) => { bytes += n; this.st.bytes = bytes; }, failed, this.tap);
     } else {
       this.rec = new MediaRecorder(out, { mimeType: this.mime, videoBitsPerSecond: this.cfg.videoKbps * 1000, audioBitsPerSecond: AUDIO_KBPS * 1000 });
       this.rec.ondataavailable = (e) => { if (e.data.size) { this.chunks.push(e.data); this.set({ bytes: this.st.bytes + e.data.size }); } };
@@ -228,8 +235,8 @@ export class TeachingRecorder {
     if (w.join() !== this.st.warnings.join()) this.set({ warnings: w });
   }
 
-  pause() { if (this.st.status !== 'recording') return; this.acc = this.elapsed(); this.rec?.pause(); if (this.writer) this.writer.paused = true; this.set({ status: 'paused', elapsed: this.acc }); }
-  resume() { if (this.st.status !== 'paused') return; this.rec?.resume(); if (this.writer) this.writer.paused = false; this.t0 = performance.now(); this.set({ status: 'recording' }); }
+  pause() { if (this.st.status !== 'recording') return; this.acc = this.elapsed(); this.rec?.pause(); this.writer?.pause(); this.set({ status: 'paused', elapsed: this.acc }); }
+  resume() { if (this.st.status !== 'paused') return; this.rec?.resume(); this.writer?.resume(); this.t0 = performance.now(); this.set({ status: 'recording' }); }
   setMic(on: boolean) { if (!this.gain || !this.actx) return; this.gain.gain.setTargetAtTime(on ? 1 : 0, this.actx.currentTime, 0.01); this.silentSince = 0; this.set({ micOn: on }); }
 
   /** پایان ضبط و تحویل فایل کامل */
@@ -266,6 +273,7 @@ export class TeachingRecorder {
     this.mic?.getTracks().forEach((t) => t.stop());
     this.video?.remove();
     this.writer?.dispose(); this.writer = undefined;
+    this.tap?.worker.terminate(); this.tap = undefined;
     this.watched.forEach((l) => l.off('draw.rec')); this.watched.clear(); this.full = true; this.region = this.cursorBox = null; this.viewKey = '';
     void this.actx?.close().catch(() => undefined);
     this.display = this.mic = this.video = this.actx = this.gain = this.analyser = this.rec = undefined;

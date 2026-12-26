@@ -7,10 +7,12 @@ export default function Background({ bg, view, w, h }: Props) {
   return (
     <Shape
       listening={false}
-      sceneFunc={(kctx) => {
+      sceneFunc={(kctx, shape) => {
         const c = (kctx as unknown as { _context: CanvasRenderingContext2D })._context;
-        const s = view.scale;
-        const x0 = -view.x / s, y0 = -view.y / s, W = w / s, H = h / s;
+        // از خود بوم خوانده می‌شود تا هنگام زوم دوانگشتی هم زمینه درست رسم شود
+        const st = shape.getStage();
+        const s = st ? st.scaleX() : view.scale;
+        const x0 = -(st ? st.x() : view.x) / s, y0 = -(st ? st.y() : view.y) / s, W = w / s, H = h / s;
         const x1 = x0 + W, y1 = y0 + H;
         c.fillStyle = bg === 'pdf' ? '#cbd5e1' : '#ffffff';
         c.fillRect(x0, y0, W, H);

@@ -5,7 +5,7 @@ import { renderPageTask } from '../../services/pdf/pdfStore';
 
 /** صفحهٔ PDF به‌عنوان لایهٔ زیرین؛ با تغییر بزرگ‌نمایی با وضوح مناسب دوباره رسم می‌شود */
 export default function PdfLayer({ pdf, scale }: { pdf: PdfRef; scale: number }) {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
   const want = Math.min(3200, Math.max(700, pdf.w * scale * dpr));
   const bucket = Math.round(2 ** (Math.ceil(Math.log2(want) * 2) / 2));
   const [img, setImg] = useState<HTMLCanvasElement | null>(null);
@@ -23,7 +23,7 @@ export default function PdfLayer({ pdf, scale }: { pdf: PdfRef; scale: number })
 
   return (
     <>
-      <Rect width={pdf.w} height={pdf.h} fill="#ffffff" shadowColor="#000" shadowBlur={14} shadowOpacity={0.25} />
+      <Rect width={pdf.w} height={pdf.h} fill="#ffffff" stroke="#94a3b8" strokeWidth={1} strokeScaleEnabled={false} perfectDrawEnabled={false} />
       {img && <KImage image={img} width={pdf.w} height={pdf.h} />}
     </>
   );
