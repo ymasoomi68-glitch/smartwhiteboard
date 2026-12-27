@@ -10,6 +10,7 @@ import TopBar from './components/toolbar/TopBar';
 import PageBar from './components/toolbar/PageBar';
 import SelectionBar from './components/toolbar/SelectionBar';
 import OptionsBar from './components/toolbar/OptionsBar';
+import { useNudge, type NudgeState } from './hooks/useNudge';
 import LessonBar, { activeLesson } from './components/toolbar/LessonBar';
 import { play } from './features/symmetry/play';
 import MathLab from './components/math-tools/MathLab';
@@ -278,6 +279,9 @@ export default function App() {
   }, [views, pageKey, projectId]);
   const h = page ? (hist.current[page.id] ??= { past: [], future: [] }) : null;
 
+  const nudge = useRef<NudgeState | null>(null);
+  useNudge(nudge);
+
   if (!doc || !page || !h) return <div className="flex h-full items-center justify-center">در حال بارگذاری…</div>;
 
   const objs = page.objects;
@@ -332,6 +336,7 @@ export default function App() {
     const st = stageRef.current;
     return { x: ((st?.width() ?? 600) / 2 - view.x) / view.scale, y: ((st?.height() ?? 400) / 2 - view.y) / view.scale };
   };
+  nudge.current = { enabled: tool === 'select', pageId: page.id, objs, sel, scale: view.scale, stage: stageRef.current, commit };
   const insert = (o: Obj) => { commit([...objs, o]); setSel([o.id]); setTool('select'); };
 
   const copy = () => { if (selObjs.length) clip.current = selObjs.map((o) => ({ ...o })); };
