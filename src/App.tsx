@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import type { TextStyle } from './components/canvas/Board';
 import FrameGuide from './components/recording/FrameGuide';
@@ -10,7 +10,10 @@ import TopBar from './components/toolbar/TopBar';
 import PageBar from './components/toolbar/PageBar';
 import SelectionBar from './components/toolbar/SelectionBar';
 import OptionsBar from './components/toolbar/OptionsBar';
-import ExportArea, { type Area } from './components/dialogs/ExportArea';
+import { downloadBlob } from './services/export/pdfExport';
+import { exportPageImage } from './services/export/pageImage';
+import { BOARD_GREY } from './components/canvas/Background';
+import { LANDSCAPE, PORTRAIT, ensureSheets, isLandscape, orient, pageSize, viewKeyOf } from './utils/sheet';
 import { useNudge, type NudgeState } from './hooks/useNudge';
 import LessonBar, { activeLesson } from './components/toolbar/LessonBar';
 import { play } from './features/symmetry/play';
@@ -111,7 +114,7 @@ export default function App() {
     loadInitial()
       .then(async (r) => {
         const pl = await loadPlaces(r.id);
-        lastRef.current = pl.last; projectIdRef.current = r.id; setProjectId(r.id); setViews(pl.views); setDoc(r.doc);
+        lastRef.current = pl.last; projectIdRef.current = r.id; setProjectId(r.id); setViews(pl.views); setDoc(ensureSheets(r.doc));
       })
       .catch(() => { setDoc(newDoc()); setStatus('error'); setErrorText('ذخیره‌سازی مرورگر در دسترس نیست'); });
   }, []);
@@ -153,6 +156,7 @@ export default function App() {
     const pl = await loadPlaces(id);
     lastRef.current = pl.last; placesRef.current = null;
     projectIdRef.current = id; setProjectId(id);
+    d = ensureSheets(d);
     first.current = true; docRef.current = d; dirty.current = false;
     hist.current = {}; setViews(pl.views); setSel([]); setDoc(d); setStatus('saved');
   };
@@ -208,7 +212,7 @@ export default function App() {
     getDoc: () => latest.current.doc,
     getScale: (id) => {
       const p = latest.current.doc?.pages.find((q) => q.id === id);
-      return latest.current.views[p?.pdf ? 'book:' + p.pdf.id : id]?.scale ?? 1;
+      return (p && latest.current.views[viewKeyOf(p)]?.scale) ?? 1;
     },
     replace: (id, fn) => {
       const p = latest.current.doc?.pages.find((q) => q.id === id);
@@ -250,22 +254,22 @@ export default function App() {
   }, []);
 
   const page: Page | undefined = doc?.pages[doc.current];
-  bgRef.current = page?.pdf ? '#cbd5e1' : '#ffffff';
+  bgRef.current = BOARD_GREY;
+  /** PDF: کل صفحه در دید؛ صفحهٔ تخته: هم‌عرض صفحه‌نمایش */
   const fitFor = (p: Page) => {
-    const W = mainRef.current?.clientWidth ?? 800, H = mainRef.current?.clientHeight ?? 600;
-    const s = Math.min((W - 40) / p.pdf!.w, (H - 40) / p.pdf!.h);
-    return { scale: s, x: (W - p.pdf!.w * s) / 2, y: (H - p.pdf!.h * s) / 2 };
+    const W = mainRef.current?.clientWidth ?? 800, H = mainRef.current?.clientHeight ?? 600, { w, h: ph } = pageSize(p);
+    if (!p.pdf) { const k = Math.min(1.6, (W - 24) / w); return { scale: k, x: (W - w * k) / 2, y: 12 }; }
+    const k = Math.min((W - 40) / w, (H - 40) / ph);
+    return { scale: k, x: (W - w * k) / 2, y: (H - ph * k) / 2 };
   };
-  // کتاب PDF: یک نمای مشترک نسبت به ابتدای کتاب (اسکرول پیوسته)
-  const bookId = page?.pdf?.id;
-  const slots = bookId ? bookLayout(doc!.pages, bookId) : undefined;
+  // صفحه‌های هر فایل (کتاب یا تخته) زیر هم‌اند و یک نمای مشترک نسبت به ابتدای فایل دارند
+  const viewKey = page ? viewKeyOf(page) : '';
+  const slots = page ? bookLayout(doc!.pages, viewKey) : undefined;
   const slot = slots?.find((s) => s.index === doc!.current);
-  const viewKey = bookId ? 'book:' + bookId : page?.id ?? '';
-  // اولین نمایش کتاب: متناسب با اندازهٔ پنجره
   useEffect(() => {
-    if (!page?.pdf || !slot || views[viewKey]) return;
+    if (!page || !slot || views[viewKey]) return;
     const f = fitFor(page);
-    setViews((s) => ({ ...s, [viewKey]: { ...f, y: f.y - slot.top * f.scale } }));
+    setViews((s) => ({ ...s, [viewKey]: { scale: f.scale, x: f.x - slot.left * f.scale, y: f.y - slot.top * f.scale } }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewKey]);
   const pageKey = page?.id, fileKey = page?.pdf?.id ?? '';
@@ -280,8 +284,6 @@ export default function App() {
   }, [views, pageKey, projectId]);
   const h = page ? (hist.current[page.id] ??= { past: [], future: [] }) : null;
 
-  const [exporting, setExporting] = useState(false);
-  const closeExport = useCallback(() => setExporting(false), []);
   const nudge = useRef<NudgeState | null>(null);
   useNudge(nudge);
 
@@ -298,46 +300,48 @@ export default function App() {
   const patchSel = (fn: (o: Obj) => Obj) => selObjs.length && commit(objs.map((o) => (sel.includes(o.id) ? fn(o) : o)));
 
   const stored = views[viewKey] ?? { x: 0, y: 0, scale: 1 };
-  const view = slot ? { ...stored, y: stored.y + slot.top * stored.scale } : stored;
+  const view = slot ? { scale: stored.scale, x: stored.x + slot.left * stored.scale, y: stored.y + slot.top * stored.scale } : stored;
   /** rebase: صفحه‌ای که وسط دید است، صفحهٔ جاری می‌شود */
   const setView = (v: View, rebase = true) => {
     if (!slot || !slots) { setViews((s) => ({ ...s, [viewKey]: v })); return; }
-    const bv = { ...v, y: v.y - slot.top * v.scale };
+    const bv = { scale: v.scale, x: v.x - slot.left * v.scale, y: v.y - slot.top * v.scale };
     setViews((s) => ({ ...s, [viewKey]: bv }));
     if (!rebase) return;
     const H = mainRef.current?.clientHeight ?? 600;
     const at = slotAt(slots, (H / 2 - bv.y) / bv.scale);
     if (at.index !== doc.current) setDoc((d) => d && { ...d, current: at.index });
   };
+  /** اسکرول تا ابتدای صفحهٔ i (با همان زوم)؛ pages می‌تواند فهرستِ تازه باشد */
+  const showPage = (pages: Page[], i: number, refit = false) => {
+    const p = pages[i];
+    if (!p) return;
+    const key = viewKeyOf(p), q = bookLayout(pages, key).find((z) => z.index === i)!;
+    setViews((all) => {
+      const f = fitFor(p), k = (!refit && all[key]?.scale) || f.scale, W = mainRef.current?.clientWidth ?? 800;
+      return { ...all, [key]: { scale: k, x: (W - q.w * k) / 2 - q.left * k, y: f.y - q.top * k } };
+    });
+  };
   /** رفتن مستقیم به یک صفحه (نوار پایین، پنل کتاب، جست‌وجو) */
   const goPage = (i: number) => {
-    const p = doc.pages[i];
-    if (!p) return;
-    if (p.pdf) {
-      const s = bookLayout(doc.pages, p.pdf.id).find((q) => q.index === i)!;
-      const key = 'book:' + p.pdf.id;
-      setViews((all) => {
-        const f = fitFor(p), base = all[key] ?? f;
-        return { ...all, [key]: { ...base, y: f.y - s.top * base.scale } };
-      });
-    }
+    if (!doc.pages[i]) return;
+    showPage(doc.pages, i);
     setDoc((d) => d && { ...d, current: i });
   };
+  /** تغییر فهرست صفحه‌ها و بردن دید روی صفحهٔ جاریِ تازه */
+  const setPages = (pages: Page[], current: number, refit = false) => { showPage(pages, current, refit); setDoc({ ...doc, pages, current }); };
   /** رفتن به یک فایل: همان صفحه، اسکرول و زومی که آخرین بار بود */
   const goFile = (key: string) => {
     const same = (p: Page) => (p.pdf?.id ?? '') === key;
     const at = doc.pages.findIndex((p) => same(p) && p.id === lastRef.current[key]);
-    if (at >= 0 && (!key || views['book:' + key])) return setDoc((d) => d && { ...d, current: at });
+    if (at >= 0 && views['book:' + (key || 'white')]) return setDoc((d) => d && { ...d, current: at });
     const i = at >= 0 ? at : doc.pages.findIndex(same);
     if (i >= 0) goPage(i);
   };
-  const resetZoom = () => {
-    if (!page.pdf || !slot) return setView({ x: 0, y: 0, scale: 1 });
-    setView(fitFor(page), false);
-  };
+  const resetZoom = () => setView(fitFor(page), false);
   const center = () => {
-    const st = stageRef.current;
-    return { x: ((st?.width() ?? 600) / 2 - view.x) / view.scale, y: ((st?.height() ?? 400) / 2 - view.y) / view.scale };
+    const st = stageRef.current, size = pageSize(page);
+    const within = (v: number, max: number) => Math.min(max - 20, Math.max(20, v));
+    return { x: within(((st?.width() ?? 600) / 2 - view.x) / view.scale, size.w), y: within(((st?.height() ?? 400) / 2 - view.y) / view.scale, size.h) };
   };
   nudge.current = { enabled: tool === 'select', pageId: page.id, objs, sel, scale: view.scale, stage: stageRef.current, commit };
   const insert = (o: Obj) => { commit([...objs, o]); setSel([o.id]); setTool('select'); };
@@ -378,7 +382,11 @@ export default function App() {
     const c = center(), gid = uid(), st = stageRef.current;
     const sw = st?.width() ?? 600, sh = st?.height() ?? 400;
     // محتوای بزرگ‌تر از صفحه (مثلاً روی گوشی) کوچک می‌شود تا کامل دیده شود
-    const k = Math.max(0.45, Math.min(1, (sw - 40) / (g.w * view.scale), (sh - 110) / (g.h * view.scale)));
+    const size = pageSize(page);
+    const k = Math.min(Math.max(0.45, Math.min(1, (sw - 40) / (g.w * view.scale), (sh - 110) / (g.h * view.scale))), (size.w - 20) / g.w, (size.h - 20) / g.h);
+    // کل درس داخل برگه بماند
+    const keep = (v: number, half: number, max: number) => Math.min(max - half - 10, Math.max(half + 10, v));
+    c.x = keep(c.x, (g.w * k) / 2, size.w); c.y = keep(c.y, (g.h * k) / 2, size.h);
     const made = g.objs.map((o) => ({ ...o, id: uid(), x: c.x + (o.x - g.w / 2) * k, y: c.y + (o.y - g.h / 2) * k, scaleX: o.scaleX * k, scaleY: o.scaleY * k, groupId: gid }) as Obj);
     // روی صفحهٔ کوچک، نوار انتخاب روی درس نیفتد
     const small = (sw < 600 || sh < 420) && g.objs.some((o) => o.hidden);
@@ -438,8 +446,9 @@ export default function App() {
     if (!f) return;
     try {
       const { src, w, h: ih } = await loadImageFile(f);
-      const k = Math.min(1, 480 / w), c = center();
-      insert({ ...baseObj(c.x - (w * k) / 2, c.y - (ih * k) / 2), type: 'image', src, w, h: ih, scaleX: k, scaleY: k });
+      const size = pageSize(page), k = Math.min(1, 480 / w, (size.h - 40) / ih), c = center();
+      const x = Math.max(10, Math.min(size.w - w * k - 10, c.x - (w * k) / 2)), y = Math.max(10, Math.min(size.h - ih * k - 10, c.y - (ih * k) / 2));
+      insert({ ...baseObj(x, y), type: 'image', src, w, h: ih, scaleX: k, scaleY: k });
     } catch (e) { await showAlert((e as Error).message); }
   };
   const addTable = async () => {
@@ -481,25 +490,17 @@ export default function App() {
     const wx = (cx - view.x) / view.scale, wy = (cy - view.y) / view.scale;
     setView({ scale: ns, x: cx - wx * ns, y: cy - wy * ns });
   };
-  /** area: بخش انتخاب‌شده؛ null یعنی هر آنچه دیده می‌شود */
-  const savePng = (area: Area | null) => {
-    setExporting(false);
-    const st = stageRef.current;
-    if (!st) return;
-    const tr = st.findOne('Transformer');
-    tr?.hide();
-    // بخش کوچک با وضوح بیشتر ذخیره می‌شود تا هنگام بزرگ‌نمایی تار نشود
-    const url = st.toDataURL(area ? { ...area, pixelRatio: Math.min(4, Math.max(2, 1600 / area.width)) } : { pixelRatio: 2 });
-    tr?.show();
-    const a = document.createElement('a');
-    a.href = url; a.download = `${safeName(`${doc.name}-${page.name}`)}${area ? '-بخش' : ''}.png`; a.click();
+  /** کل صفحهٔ جاری، مستقل از زوم و اسکرول */
+  const exportPng = async () => {
+    try { downloadBlob(await exportPageImage(page), `${safeName(`${doc.name}-${page.name}`)}.png`); }
+    catch (e) { await showAlert((e as Error).message); }
   };
 
   return (
     <div className="flex h-full flex-col bg-slate-200">
       <TopBar compact={layout === 'phone'} straighten={straighten} setStraighten={setStraighten}
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
-        canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={() => setExporting(true)}
+        canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
         errorText={errorText} panel={panel} setPanel={setPanel} full={full} toggleFull={toggleFull} recording={recStatus === 'recording' || recStatus === 'paused'}
       />
       <div className="flex min-h-0 flex-1">
@@ -507,7 +508,7 @@ export default function App() {
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-hidden">
           <Board
             key={viewKey} pageId={page.id} slots={slots} activate={(i) => setDoc((d) => d && { ...d, current: i })} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} straighten={straighten} view={view} setView={setView}
-            onCommit={commit} onInkStart={magic.hold} onInk={magic.add} textStyle={textStyle} onTextStyle={setTextStyle} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
+            sheet={pageSize(page)} onCommit={commit} onInkStart={magic.hold} onInk={magic.add} textStyle={textStyle} onTextStyle={setTextStyle} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
           />
           {frame && (panel === 'rec' || recStatus !== 'idle') && <FrameGuide aspect={frame} />}
           <OptionsBar onTrain={magic.train} tool={textStyle ? 'text' : tool} cfg={textStyle ? { ...cfgs.text, ...textStyle } : cfgs[tool]} straighten={straighten} setStraighten={setStraighten}
@@ -524,11 +525,10 @@ export default function App() {
           {convert && <Mp4Convert blob={convert.blob} meta={convert.meta} onClose={(id) => { setConvert(null); setRecFocus(id); setRecVersion((v) => v + 1); setPanel('rec'); }} />}
           <PwaBanner busy={recStatus !== 'idle'} />
           {magic.ui}
-          {exporting && <ExportArea onSave={savePng} onClose={closeExport} target={() => stageRef.current?.container()} />}
           <LessonBar list={lessonObjs} onNext={nextStep} onReset={resetSteps} onReplay={() => animate(lessonObjs.filter((o) => !o.hidden && o.type === 'shape' && o.anim))} />
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
-              objs={selObjs} canPaste={clip.current.length > 0}
+              compact={layout !== 'wide'} objs={selObjs} canPaste={clip.current.length > 0}
               a={{
                 copy, cut: act.current.cut, paste, del, order, mirror, rot90, patch: patchSel,
                 lock: () => { const v = !selObjs.every((o) => o.locked); patchSel((o) => ({ ...o, locked: v })); },
@@ -544,23 +544,34 @@ export default function App() {
       {layout === 'phone' && <Toolbar layout="phone" tool={tool} setTool={setTool} onImage={() => fileRef.current?.click()} onTable={addTable} />}
       <PageBar compact={layout !== 'wide'}
         pages={doc.pages} current={doc.current} books={doc.books ?? []} go={goPage} goFile={goFile}
-        add={() => setDoc({ ...doc, pages: [...doc.pages, newPage(`صفحه ${(doc.pages.filter((p) => !p.pdf).length + 1).toLocaleString('fa-IR')}`)], current: doc.pages.length })}
+        add={() => {
+          const sheet = !page.pdf && isLandscape(page) ? LANDSCAPE : PORTRAIT;
+          const np = { ...newPage(`صفحه ${(doc.pages.filter((p) => !p.pdf).length + 1).toLocaleString('fa-IR')}`), sheet };
+          setPages([...doc.pages, np], doc.pages.length);
+        }}
+        landscape={isLandscape(page)}
+        setLandscape={(v) => {
+          const next = orient(page, v);
+          if (next.objects !== page.objects) { h.past.push(page.objects); h.future = []; }
+          setSel([]);
+          setPages(doc.pages.map((p) => (p.id === page.id ? next : p)), doc.current, true);
+        }}
         dup={() => {
           const copyP = { ...page, id: uid(), name: `${page.name} (کپی)`, objects: page.objects.map((o) => ({ ...o, id: uid() })) };
           const pages = [...doc.pages]; pages.splice(doc.current + 1, 0, copyP);
-          setDoc({ ...doc, pages, current: doc.current + 1 });
+          setPages(pages, doc.current + 1);
         }}
         del={async () => {
           if (doc.pages.length === 1 || !(await askConfirm(`صفحهٔ «${page.name}» حذف شود؟`))) return;
           delete hist.current[page.id];
           const file = fileIndexes(doc.pages, doc.current), k = file.indexOf(doc.current);
           const near = file[k - 1] ?? file[k + 1] ?? Math.max(0, doc.current - 1); // ترجیحاً در همان فایل
-          setDoc({ ...doc, pages: doc.pages.filter((_, i) => i !== doc.current), current: near > doc.current ? near - 1 : near });
+          setPages(doc.pages.filter((_, i) => i !== doc.current), near > doc.current ? near - 1 : near);
         }}
         move={(d) => {
           const file = fileIndexes(doc.pages, doc.current), i = doc.current, j = file[file.indexOf(i) + d];
           if (j === undefined) return;
-          const pages = [...doc.pages]; [pages[i], pages[j]] = [pages[j], pages[i]]; setDoc({ ...doc, pages, current: j });
+          const pages = [...doc.pages]; [pages[i], pages[j]] = [pages[j], pages[i]]; setPages(pages, j);
         }}
         rename={async () => { const n = (await askPrompt('نام صفحه:', page.name))?.trim(); if (n) updatePage((p) => ({ ...p, name: n })); }}
         setBg={(bg: Bg) => updatePage((p) => ({ ...p, bg }))}

@@ -3,14 +3,15 @@ import Konva from 'konva';
 import { useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import { Stage, Layer, Group, Transformer, Rect } from 'react-konva';
-import Background from './Background';
+import Background, { BOARD_GREY } from './Background';
 import ObjectNode from './ObjectNode';
 import TextEditor, { measureText } from './TextEditor';
 import { slotAt, type Slot } from '../../utils/book';
+import { withRiders } from '../../utils/attach';
 import { textDir } from '../../utils/text';
 import { pointer, union } from '../../features/screen-recorder/pointer';
 import PdfLayer from './PdfLayer';
-import type { Bg, Obj, PdfRef, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
+import type { Bg, Obj, PdfRef, Sheet, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
 import { baseObj, hitStroke, toLocal } from '../../utils';
 import { hitShape } from '../../utils/hit';
 import { cutStroke } from '../../utils/cut';
@@ -30,6 +31,8 @@ interface Props {
   /** همهٔ صفحه‌های کتاب جاری (برای اسکرول پیوسته) و صفحهٔ جاری */
   slots?: Slot[]; pageId: string; activate: (index: number) => void;
   sel: string[]; setSel: (s: string[]) => void; stageRef: RefObject<Konva.Stage>; pdf?: PdfRef;
+  /** اندازهٔ برگهٔ صفحهٔ جاری */
+  sheet: Sheet;
 }
 export type TextStyle = Pick<TextObj, 'fontSize' | 'family' | 'bold' | 'italic' | 'color'>;
 const styleOf = ({ fontSize, family, bold, italic, color }: TextStyle): TextStyle => ({ fontSize, family, bold, italic, color });
@@ -39,8 +42,10 @@ const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
 const LINE_PX = 33; // تبدیل deltaMode=خط به پیکسل
 type P2 = { x: number; y: number };
 
-export default function Board({ objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel, stageRef, pdf, slots, pageId, activate, onInkStart, onInk, textStyle, onTextStyle }: Props) {
+export default function Board({ sheet, objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel: select, stageRef, pdf, slots, pageId, activate, onInkStart, onInk, textStyle, onTextStyle }: Props) {
   const isInk = tool === 'pen' || tool === 'magic' || tool === 'marker';
+  // انتخابِ تصویر، نوشته‌های رویش را هم همراه می‌آورد
+  const setSel = (ids: string[]) => select(withRiders(objects, ids));
   const box = useRef<HTMLDivElement>(null);
   const layerRef = useRef<Konva.Layer>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -100,7 +105,9 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   // مختصات از روی view محاسبه می‌شود تا بلافاصله پس از عوض‌شدن صفحه هم درست باشد
   const toWorld = (p: P2): P2 => { const v = viewRef.current; return { x: (p.x - v.x) / v.scale, y: (p.y - v.y) / v.scale }; };
   const pos = () => toWorld(stageRef.current!.getPointerPosition()!);
-  const clampY = (y: number) => (pdf ? Math.min(pdf.h, Math.max(0, y)) : y);
+  // قلم از برگه بیرون نمی‌رود
+  const clampX = (x: number) => Math.min(sheet.w, Math.max(0, x));
+  const clampY = (y: number) => Math.min(sheet.h, Math.max(0, y));
   const keepRatio = sel.some((id) => { const t = objects.find((o) => o.id === id)?.type; return t === 'image' || t === 'text'; });
 
   const erase = (list: Obj[], x: number, y: number): Obj[] => {
@@ -272,7 +279,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   const stroke = (pe: PointerEvent) => {
     const r = box.current!.getBoundingClientRect();
     const list = pe.getCoalescedEvents?.() ?? [];
-    for (const c of list.length ? list : [pe]) { const w = toWorld({ x: c.clientX - r.left, y: c.clientY - r.top }); addPoint(w.x, clampY(w.y)); }
+    for (const c of list.length ? list : [pe]) { const w = toWorld({ x: c.clientX - r.left, y: c.clientY - r.top }); addPoint(clampX(w.x), clampY(w.y)); }
     drawTip();
   };
 
@@ -395,11 +402,10 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
 
   /** صفحهٔ PDF را طوری محدود می‌کند که هرگز کاملاً از دید خارج نشود */
   const clampView = (v: View): View => {
-    if (!pdf) return v;
-    const m = 80, w = pdf.w * v.scale;
+    const m = 80, w = sheet.w * v.scale;
     const top = slots && mine ? -mine.top : 0;
     const last = slots?.[slots.length - 1];
-    const bottom = last && mine ? last.top + last.h - mine.top : pdf.h;
+    const bottom = last && mine ? last.top + last.h - mine.top : sheet.h;
     return { scale: v.scale, x: Math.min(size.w - m, Math.max(m - w, v.x)), y: Math.min(size.h - m - top * v.scale, Math.max(m - bottom * v.scale, v.y)) };
   };
   // مثل PDF‌خوان‌ها: چرخ = جابه‌جایی (Shift = افقی)، Ctrl + چرخ (یا pinch ترک‌پد) = بزرگ‌نمایی
@@ -552,7 +558,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   }), []);
   const shown = live ?? objects;
   return (
-    <div dir="ltr" ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool), background: pdf ? '#cbd5e1' : '#ffffff' }}>
+    <div dir="ltr" ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool), background: BOARD_GREY }}>
       <Stage
         ref={stageRef} width={size.w} height={size.h} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
@@ -560,12 +566,14 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
         onWheel={wheel}
       >
         <Layer listening={false}>
-          <Background bg={bg} view={view} w={size.w} h={size.h} />
+          <Background view={view} w={size.w} h={size.h} papers={visible && mine
+            ? visible.map((q) => ({ x: q.left - mine.left, y: q.top - mine.top, w: q.w, h: q.h, bg: q.page.pdf ? 'pdf' as const : q.page.id === pageId ? bg : q.page.bg }))
+            : [{ x: 0, y: 0, ...sheet, bg }]} />
         </Layer>
         {pdf && (
           <Layer listening={false}>
             {visible && mine
-              ? visible.map((q) => <Group key={q.page.id} y={q.top - mine.top}><PdfLayer pdf={q.page.pdf!} scale={view.scale} /></Group>)
+              ? visible.map((q) => <Group key={q.page.id} x={q.left - mine.left} y={q.top - mine.top}><PdfLayer pdf={q.page.pdf!} scale={view.scale} /></Group>)
               : <PdfLayer pdf={pdf} scale={view.scale} />}
           </Layer>
         )}
@@ -573,7 +581,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
           {(visible ?? [null]).map((q) => {
             const active = !q || q.page.id === pageId;
             return (
-              <Group key={q?.page.id ?? pageId} y={q && mine ? q.top - mine.top : 0}>
+              <Group key={q?.page.id ?? pageId} x={q && mine ? q.left - mine.left : 0} y={q && mine ? q.top - mine.top : 0}>
                 {(active ? shown : q!.page.objects).map((o) => (
                   <ObjectNode key={o.id} o={o} draggable={active && tool === 'select' && !o.locked} hidden={editing?.kind === 'text' && editing.obj.id === o.id} h={H} />
                 ))}

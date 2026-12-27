@@ -55,13 +55,15 @@ function pdfRef(p: any): PdfRef | undefined {
   return p && typeof p.id === 'string' && Number.isInteger(p.n) && p.n >= 1 && isNum(p.w) && p.w > 0 && isNum(p.h) && p.h > 0 ? { id: p.id.slice(0, 64), n: p.n, w: p.w, h: p.h } : undefined;
 }
 
+const sheetOf = (s: any) => (s && isNum(s.w) && isNum(s.h) && s.w >= 100 && s.h >= 100 ? { sheet: { w: Math.min(s.w, 20000), h: Math.min(s.h, 20000) } } : {});
+
 export function sanitizeDoc(d: any): Doc | null {
   if (!d || typeof d !== 'object' || !Array.isArray(d.pages) || d.pages.length === 0 || d.pages.length > 3000) return null;
   const pages: Page[] = d.pages.map((p: any): Page => {
     const pdf = pdfRef(p?.pdf);
     return {
       id: str(p?.id, 64) || uid(), name: str(p?.name, 200, 'صفحه'), bg: pdf ? 'pdf' : BGS.has(p?.bg) && p.bg !== 'pdf' ? p.bg : 'white',
-      objects: (Array.isArray(p?.objects) ? p.objects.slice(0, 20000) : []).map(obj).filter((o: Obj | null): o is Obj => !!o), ...(pdf ? { pdf } : {}),
+      objects: (Array.isArray(p?.objects) ? p.objects.slice(0, 20000) : []).map(obj).filter((o: Obj | null): o is Obj => !!o), ...(pdf ? { pdf } : sheetOf(p?.sheet)),
     };
   });
   const books: Book[] = (Array.isArray(d.books) ? d.books.slice(0, 200) : []).filter((b: any) => b && typeof b.id === 'string').map((b: any) => ({ id: b.id.slice(0, 64), name: str(b.name, 200, 'کتاب'), pages: Math.max(0, Math.round(num(b.pages))) }));

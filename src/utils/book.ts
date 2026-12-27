@@ -1,20 +1,24 @@
 import type { Page } from '../types';
+import { pageSize, viewKeyOf } from './sheet';
 
 export const PAGE_GAP = 24; // فاصلهٔ دو صفحهٔ پشت‌سرهم (مختصات تخته)
-export interface Slot { page: Page; index: number; top: number; h: number }
+export interface Slot { page: Page; index: number; top: number; left: number; w: number; h: number }
 
-/** صفحه‌های یک کتاب، زیر هم */
-export function bookLayout(pages: Page[], bookId: string): Slot[] {
+/** صفحه‌های یک فایل (کتاب یا تخته)، زیر هم و هم‌محور */
+export function bookLayout(pages: Page[], key: string): Slot[] {
   const out: Slot[] = [];
   let top = 0;
   pages.forEach((page, index) => {
-    if (page.pdf?.id !== bookId) return;
-    out.push({ page, index, top, h: page.pdf.h });
-    top += page.pdf.h + PAGE_GAP;
+    if (viewKeyOf(page) !== key) return;
+    const { w, h } = pageSize(page);
+    out.push({ page, index, top, left: 0, w, h });
+    top += h + PAGE_GAP;
   });
+  const max = Math.max(0, ...out.map((s) => s.w));
+  for (const s of out) s.left = (max - s.w) / 2;
   return out;
 }
-/** صفحه‌ای که مختصهٔ عمودی y (از ابتدای کتاب) در آن است */
+/** صفحه‌ای که مختصهٔ عمودی y (از ابتدای فایل) در آن است */
 export const slotAt = (slots: Slot[], y: number) => slots.find((s) => y < s.top + s.h + PAGE_GAP / 2) ?? slots[slots.length - 1];
 
 /** شمارهٔ (اندیس سراسری) صفحه‌های همان «فایل»: یک کتاب، یا همهٔ صفحه‌های غیر PDF */

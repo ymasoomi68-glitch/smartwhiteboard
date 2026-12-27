@@ -2,7 +2,7 @@ import type { Doc, Page, StrokeObj } from '../types';
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 export const fa = (n: number) => n.toLocaleString('fa-IR');
-export const newPage = (name: string, bg: Page['bg'] = 'white'): Page => ({ id: uid(), name, bg, objects: [] });
+export const newPage = (name: string, bg: Page['bg'] = 'white'): Page => ({ id: uid(), name, bg, objects: [], sheet: { w: 900, h: 1273 } });
 export const newDoc = (): Doc => ({ name: 'تخته بدون نام', pages: [newPage('صفحه ۱')], current: 0 });
 export const baseObj = (x: number, y: number) => ({ id: uid(), x, y, rotation: 0, scaleX: 1, scaleY: 1 });
 

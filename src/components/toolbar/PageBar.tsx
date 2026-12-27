@@ -16,6 +16,8 @@ interface Props {
   rename: () => void;
   move: (d: -1 | 1) => void;
   setBg: (b: Bg) => void;
+  landscape: boolean;
+  setLandscape: (v: boolean) => void;
   zoom: number;
   zoomBy: (f: number) => void;
   resetZoom: () => void;
@@ -75,6 +77,13 @@ export default function PageBar(p: Props) {
         {(Object.keys(BG_LABELS) as Bg[]).filter((b) => b !== 'pdf' || page.pdf).map((b) => (
           <option key={b} value={b} className="text-black">{BG_LABELS[b]}</option>
         ))}
+      </select>
+      <select
+        aria-label="جهت صفحه" value={p.landscape ? 'l' : 'p'} onChange={(e) => p.setLandscape(e.target.value === 'l')} disabled={!!page.pdf}
+        className="rounded-md bg-white/10 px-2 py-1 text-sm outline-none disabled:opacity-40"
+      >
+        <option value="p" className="text-black">عمودی</option>
+        <option value="l" className="text-black">افقی</option>
       </select>
       <div className="ms-auto flex items-center gap-1">
         <B label="کوچک‌نمایی" onClick={() => p.zoomBy(1 / 1.2)}><ZoomOut size={20} /></B>

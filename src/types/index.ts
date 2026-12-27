@@ -31,7 +31,9 @@ export type Obj = StrokeObj | ShapeObj | TextObj | ImageObj | TableObj;
 
 export interface PdfRef { id: string; n: number; w: number; h: number }
 export interface Book { id: string; name: string; pages: number }
-export interface Page { id: string; name: string; bg: Bg; objects: Obj[]; pdf?: PdfRef }
+export interface Sheet { w: number; h: number }
+/** sheet: اندازهٔ برگهٔ صفحه‌های تخته (صفحهٔ PDF اندازه‌اش را از فایل می‌گیرد) */
+export interface Page { id: string; name: string; bg: Bg; objects: Obj[]; pdf?: PdfRef; sheet?: Sheet }
 export interface Doc { name: string; pages: Page[]; current: number; books?: Book[] }
 export interface View { x: number; y: number; scale: number }
 export interface ToolCfg {

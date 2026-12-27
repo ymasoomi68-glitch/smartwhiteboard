@@ -8,7 +8,7 @@ export function migrate(d: any): Doc {
     current: Math.min(d.current ?? 0, d.pages.length - 1),
     books: d.books ?? [],
     pages: d.pages.map((p: any) => ({
-      id: p.id, name: p.name, bg: p.bg, pdf: p.pdf,
+      id: p.id, name: p.name, bg: p.bg, pdf: p.pdf, sheet: p.sheet,
       objects: p.objects ?? (p.strokes ?? []).map((s: any) => ({ ...s, type: 'stroke', x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 })),
     })),
   };
