@@ -4,19 +4,20 @@ import { X } from 'lucide-react';
 import ObjectNode from '../canvas/ObjectNode';
 import Calculator from './Calculator';
 import Symbols from './Symbols';
+import GridPicker from './GridPicker';
 import { MATH_TOOLS } from '../../features/registry';
 import type { Gen, MathTool, Params } from '../../features/math-kit';
 
 const PW = 304, PH = 230;
 const defaults = (t: MathTool): Params => Object.fromEntries(t.fields.map((f) => [f.key, f.def]));
 
-function Preview({ gen }: { gen: Gen }) {
+function Preview({ gen, answer }: { gen: Gen; answer: boolean }) {
   const s = Math.min(1, (PW - 16) / gen.w, (PH - 16) / gen.h);
   return (
     <Stage width={PW} height={PH} className="overflow-hidden rounded-lg border border-slate-300">
       <Layer listening={false}><Rect width={PW} height={PH} fill="#ffffff" /></Layer>
       <Layer listening={false} x={(PW - gen.w * s) / 2} y={(PH - gen.h * s) / 2} scaleX={s} scaleY={s}>
-        {gen.objs.map((o) => <ObjectNode key={o.id} o={o} draggable={false} />)}
+        {gen.objs.map((o) => <ObjectNode key={o.id} o={answer ? { ...o, hidden: false } : o} draggable={false} />)}
       </Layer>
     </Stage>
   );
@@ -27,6 +28,7 @@ function Form({ tool, onInsert }: { tool: MathTool; onInsert: (g: Gen) => void }
   const res = useMemo(() => {
     try { return { gen: tool.gen!(v), err: '' }; } catch (e) { return { gen: null, err: (e as Error).message || 'مقادیر نامعتبر است' }; }
   }, [tool, v]);
+  const [answer, setAnswer] = useState(false);
   if (tool.custom === 'calc') return <Calculator onInsert={onInsert} />;
   if (tool.custom === 'symbols') return <Symbols onInsert={onInsert} />;
   const set = (k: string, val: string | number | boolean) => setV((s) => ({ ...s, [k]: val }));
@@ -34,7 +36,9 @@ function Form({ tool, onInsert }: { tool: MathTool; onInsert: (g: Gen) => void }
     <div className="flex flex-col gap-2">
       {tool.hint && <p className="rounded-lg bg-amber-50 p-2 text-xs leading-5 text-amber-900">{tool.hint}</p>}
       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-        {tool.fields.map((f) => (
+        {tool.fields.filter((f) => !f.showIf || f.showIf(v)).map((f) => f.type === 'grid' ? (
+          <div key={f.key} className="col-span-2"><GridPicker value={String(v[f.key])} onChange={(s) => set(f.key, s)} /></div>
+        ) : (
           <label key={f.key} className={`flex flex-col gap-1 text-xs text-slate-600 ${f.type === 'text' || f.type === 'check' ? 'col-span-2' : ''}`}>
             {f.type !== 'check' && f.label}
             {f.type === 'select' && (
@@ -52,7 +56,8 @@ function Form({ tool, onInsert }: { tool: MathTool; onInsert: (g: Gen) => void }
           </label>
         ))}
       </div>
-      {res.gen ? <Preview gen={res.gen} /> : <div className="flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" style={{ height: PH }}>{res.err}</div>}
+      {res.gen?.objs.some((o) => o.step) && <button type="button" aria-pressed={answer} onClick={() => setAnswer(!answer)} className="rounded-lg border border-slate-300 py-1 text-xs">{answer ? 'پیش‌نمایش: پاسخ کامل (برای دیدن سؤال بزنید)' : 'پیش‌نمایش: سؤال (برای دیدن پاسخ بزنید)'}</button>}
+      {res.gen ? <Preview gen={res.gen} answer={answer} /> : <div className="flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" style={{ height: PH }}>{res.err}</div>}
       <button disabled={!res.gen} onClick={() => res.gen && onInsert(tool.gen!(v))} className="rounded-lg bg-slate9 py-2 text-white disabled:opacity-40">قرار دادن روی تخته</button>
     </div>
   );

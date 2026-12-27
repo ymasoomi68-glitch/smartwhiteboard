@@ -3,7 +3,9 @@ import { baseObj } from '../utils';
 
 export type Params = Record<string, string | number | boolean>;
 export interface Field {
-  key: string; label: string; type: 'number' | 'select' | 'text' | 'check' | 'color';
+  key: string; label: string; type: 'number' | 'select' | 'text' | 'check' | 'color' | 'grid';
+  /** فیلد فقط در بعضی حالت‌ها نشان داده می‌شود */
+  showIf?: (p: Params) => boolean;
   min?: number; max?: number; options?: { v: string; l: string }[]; def: string | number | boolean;
 }
 export interface Gen { objs: Obj[]; w: number; h: number }

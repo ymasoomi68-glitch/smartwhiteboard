@@ -163,7 +163,7 @@ function ObjectNodeBase({ o, draggable, hidden, h }: Props) {
   return (
     <Group
       id={o.id} name="obj" x={o.x} y={o.y} rotation={o.rotation} scaleX={o.scaleX} scaleY={o.scaleY}
-      draggable={draggable} visible={!hidden}
+      draggable={draggable} visible={!hidden} opacity={o.hidden ? 0 : 1} listening={!o.hidden}
       onDragStart={h ? () => h.dragStart(o) : undefined} onDragMove={h ? (e) => h.dragMove(o, e) : undefined} onDragEnd={h ? () => h.dragEnd() : undefined}
       onDblClick={h ? () => h.dbl(o) : undefined} onDblTap={h ? () => h.dbl(o) : undefined}
     >

@@ -10,6 +10,8 @@ import TopBar from './components/toolbar/TopBar';
 import PageBar from './components/toolbar/PageBar';
 import SelectionBar from './components/toolbar/SelectionBar';
 import OptionsBar from './components/toolbar/OptionsBar';
+import LessonBar, { activeLesson } from './components/toolbar/LessonBar';
+import { play } from './features/symmetry/play';
 import MathLab from './components/math-tools/MathLab';
 import PdfPanel from './components/pdf-viewer/PdfPanel';
 import RecordingPanel from './components/recording/RecordingPanel';
@@ -365,9 +367,28 @@ export default function App() {
   };
 
   const insertGen = (g: Gen) => {
-    const c = center(), gid = uid();
-    const made = g.objs.map((o) => ({ ...o, id: uid(), x: o.x + c.x - g.w / 2, y: o.y + c.y - g.h / 2, groupId: gid }) as Obj);
-    commit([...objs, ...made]); setSel(made.map((o) => o.id)); setTool('select');
+    const c = center(), gid = uid(), st = stageRef.current;
+    const sw = st?.width() ?? 600, sh = st?.height() ?? 400;
+    // محتوای بزرگ‌تر از صفحه (مثلاً روی گوشی) کوچک می‌شود تا کامل دیده شود
+    const k = Math.max(0.45, Math.min(1, (sw - 40) / (g.w * view.scale), (sh - 110) / (g.h * view.scale)));
+    const made = g.objs.map((o) => ({ ...o, id: uid(), x: c.x + (o.x - g.w / 2) * k, y: c.y + (o.y - g.h / 2) * k, scaleX: o.scaleX * k, scaleY: o.scaleY * k, groupId: gid }) as Obj);
+    // روی صفحهٔ کوچک، نوار انتخاب روی درس نیفتد
+    const small = (sw < 600 || sh < 420) && g.objs.some((o) => o.hidden);
+    commit([...objs, ...made]); setSel(small ? [] : made.map((o) => o.id)); setTool('select');
+  };
+  const lessonObjs = activeLesson(objs, sel);
+  /** اجرای حرکتِ شیءها پس از رسم‌شدن آن‌ها */
+  const animate = (list: Obj[]) => requestAnimationFrame(() => play(stageRef.current, list));
+  const nextStep = () => {
+    const step = Math.min(...lessonObjs.filter((o) => o.hidden).map((o) => o.step!));
+    const shown = lessonObjs.filter((o) => o.hidden && o.step === step);
+    const ids = new Set(shown.map((o) => o.id));
+    commit(objs.map((o) => (ids.has(o.id) ? { ...o, hidden: false } : o)));
+    animate(shown.map((o) => ({ ...o, hidden: false })));
+  };
+  const resetSteps = () => {
+    const ids = new Set(lessonObjs.map((o) => o.id));
+    commit(objs.map((o) => (ids.has(o.id) && o.step ? { ...o, hidden: true } : o)));
   };
   const bounds = () => {
     const st = stageRef.current;
@@ -492,6 +513,7 @@ export default function App() {
           {convert && <Mp4Convert blob={convert.blob} meta={convert.meta} onClose={(id) => { setConvert(null); setRecFocus(id); setRecVersion((v) => v + 1); setPanel('rec'); }} />}
           <PwaBanner busy={recStatus !== 'idle'} />
           {magic.ui}
+          <LessonBar list={lessonObjs} onNext={nextStep} onReset={resetSteps} onReplay={() => animate(lessonObjs.filter((o) => !o.hidden && o.type === 'shape' && o.anim))} />
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
               objs={selObjs} canPaste={clip.current.length > 0}

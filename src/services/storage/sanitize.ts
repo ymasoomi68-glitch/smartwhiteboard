@@ -15,7 +15,7 @@ const BGS = new Set(Object.keys(BG_LABELS));
 function base(o: any) {
   return {
     id: str(o.id, 64) || uid(), x: num(o.x), y: num(o.y), rotation: num(o.rotation), scaleX: num(o.scaleX, 1) || 1, scaleY: num(o.scaleY, 1) || 1,
-    ...(o.locked === true ? { locked: true } : {}), ...(typeof o.groupId === 'string' ? { groupId: o.groupId.slice(0, 64) } : {}),
+    ...(o.locked === true ? { locked: true } : {}), ...(isNum(o.step) && o.step > 0 && o.step <= 50 ? { step: Math.round(o.step), ...(o.hidden === true ? { hidden: true } : {}) } : {}), ...(typeof o.groupId === 'string' ? { groupId: o.groupId.slice(0, 64) } : {}),
   };
 }
 const nums = (a: unknown, max: number): number[] | null => (Array.isArray(a) && a.length <= max && a.every(isNum) ? (a as number[]) : null);
@@ -35,6 +35,7 @@ function obj(o: any): Obj | null {
       if (o.pts !== undefined) { const p = nums(o.pts, 5000); if (p) r.pts = p; }
       if (o.open === true) r.open = true;
       if (o.ink === true) r.ink = true;
+      if (o.anim && ['fold', 'turn', 'move'].includes(o.anim.k)) { const a = nums(o.anim.a, 8); if (a) r.anim = { k: o.anim.k, a }; }
       return r as Obj;
     }
     case 'text':

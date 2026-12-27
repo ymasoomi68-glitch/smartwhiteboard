@@ -10,7 +10,7 @@ const toBytes = (url: string) => Uint8Array.from(atob(url.split(',')[1]), (c) =>
 
 /** حاشیه‌نویسی‌ها را به‌صورت تصویر شفاف روی صفحهٔ اصلی می‌گذارد؛ محتوای اصلی PDF بدون تغییر (برداری) می‌ماند */
 async function overlayPage(out: PDFDocument, pg: PDFPage, p: Page): Promise<boolean> {
-  const url = await renderOverlay(p.objects, p.pdf!.w, p.pdf!.h, 2.5);
+  const url = await renderOverlay(p.objects.filter((o) => !o.hidden), p.pdf!.w, p.pdf!.h, 2.5);
   if (!url) return true;
   if (pg.getRotation().angle !== 0) return false; // صفحهٔ چرخیده: پشتیبانی نمی‌شود
   const box = pg.getCropBox(), img = await out.embedPng(toBytes(url));
@@ -53,7 +53,7 @@ export async function exportPagePdf(p: Page) {
 export async function exportPagePng(p: Page): Promise<Blob> {
   const c = document.createElement('canvas');
   await renderPageTask(p.pdf!.id, p.pdf!.n, c, 2000).done;
-  const url = await renderOverlay(p.objects, p.pdf!.w, p.pdf!.h, c.width / p.pdf!.w);
+  const url = await renderOverlay(p.objects.filter((o) => !o.hidden), p.pdf!.w, p.pdf!.h, c.width / p.pdf!.w);
   if (url) {
     const im = new Image();
     await new Promise<void>((res, rej) => { im.onload = () => res(); im.onerror = () => rej(new Error('خطا در ساخت تصویر')); im.src = url; });

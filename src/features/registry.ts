@@ -5,6 +5,7 @@ import { GEOMETRY_TOOLS } from './geometry/geometry';
 import { PLACEVALUE_TOOLS } from './place-value/placeValue';
 import { CHART_TOOLS } from './charts/charts';
 import { MISC_TOOLS } from './misc/misc';
+import { SYMMETRY_TOOLS } from './symmetry/lessons';
 import type { MathTool } from './math-kit';
 
-export const MATH_TOOLS: MathTool[] = [...FRACTION_TOOLS, ...MIXED_TOOLS, ...NUMBERLINE_TOOLS, ...GEOMETRY_TOOLS, ...PLACEVALUE_TOOLS, ...CHART_TOOLS, ...MISC_TOOLS];
+export const MATH_TOOLS: MathTool[] = [...FRACTION_TOOLS, ...MIXED_TOOLS, ...NUMBERLINE_TOOLS, ...GEOMETRY_TOOLS, ...PLACEVALUE_TOOLS, ...CHART_TOOLS, ...SYMMETRY_TOOLS, ...MISC_TOOLS];

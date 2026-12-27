@@ -9,11 +9,15 @@ function geoShape(p: Params): Gen {
   const kind = str(p, 'kind'), a = num(p, 'a', 1, 30), b = num(p, 'b', 1, 30), c = num(p, 'c', 1, 30);
   let pts: number[] = [], per = 0, area = 0, edge: string[] = [], axes: number[][] = [], extra: number[][] = [], extraLab: [number, number, string][] = [];
   if (kind === 'square') { pts = [0, 0, a, 0, a, a, 0, a]; per = 4 * a; area = a * a; edge = Array(4).fill(fd(a)); axes = [[a / 2, 0, a / 2, a], [0, a / 2, a, a / 2], [0, 0, a, a], [a, 0, 0, a]]; }
-  else if (kind === 'rect') { pts = [0, 0, a, 0, a, b, 0, b]; per = 2 * (a + b); area = a * b; edge = [fd(a), fd(b), fd(a), fd(b)]; axes = [[a / 2, 0, a / 2, b], [0, b / 2, a, b / 2]]; }
+  else if (kind === 'rect') { pts = [0, 0, a, 0, a, b, 0, b]; per = 2 * (a + b); area = a * b; edge = [fd(a), fd(b), fd(a), fd(b)]; axes = [[a / 2, 0, a / 2, b], [0, b / 2, a, b / 2], ...(a === b ? [[0, 0, a, a], [a, 0, 0, a]] : [])]; }
   else if (kind === 'triangle') {
     if (a + b <= c || a + c <= b || b + c <= a) fail('سه ضلع مثلث معتبر نیستند');
     const ax = (a * a + b * b - c * c) / (2 * a), ay = Math.sqrt(Math.max(0, b * b - ax * ax)), s = (a + b + c) / 2;
-    pts = [0, ay, a, ay, ax, 0]; per = a + b + c; area = Math.sqrt(s * (s - a) * (s - b) * (s - c)); edge = [fd(a), fd(c), fd(b)];
+    pts = [0, ay, a, ay, ax, 0];
+    // خط تقارن: از رأسِ بین دو ضلع مساوی به وسط ضلع روبه‌رو
+    const V = [[0, ay], [a, ay], [ax, 0]], eq = [[0, a, b], [1, a, c], [2, b, c]];
+    axes = eq.filter(([, x, y]) => x === y).map(([i]) => { const [p, q] = V.filter((_, j) => j !== i); return [V[i][0], V[i][1], (p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; });
+    per = a + b + c; area = Math.sqrt(s * (s - a) * (s - b) * (s - c)); edge = [fd(a), fd(c), fd(b)];
   } else if (kind === 'rhombus') {
     const side = Math.hypot(a / 2, b / 2);
     pts = [a / 2, 0, a, b / 2, a / 2, b, 0, b / 2]; per = 4 * side; area = (a * b) / 2; edge = Array(4).fill(fd(Math.round(side * 100) / 100)); axes = [[0, b / 2, a, b / 2], [a / 2, 0, a / 2, b]];
@@ -29,7 +33,10 @@ function geoShape(p: Params): Gen {
     extra = [[ins, 0, ins, c]]; extraLab = [[ins, c / 2, fd(c)]];
   } else if (kind === 'polygon') {
     const n = Math.round(Math.min(12, Math.max(3, b))), R = a / (2 * Math.sin(Math.PI / n));
-    for (let i = 0; i < n; i++) { const t = -Math.PI / 2 + (2 * Math.PI * i) / n; pts.push(R + R * Math.cos(t), R + R * Math.sin(t)); axes.push([R + R * Math.cos(t), R + R * Math.sin(t), R - R * Math.cos(t), R - R * Math.sin(t)]); }
+    for (let i = 0; i < n; i++) { const t = -Math.PI / 2 + (2 * Math.PI * i) / n; pts.push(R + R * Math.cos(t), R + R * Math.sin(t));
+      const k = -Math.PI / 2 + (Math.PI * i) / n; // n خط: از رأس‌ها و از وسط ضلع‌ها
+      axes.push([R + R * Math.cos(k), R + R * Math.sin(k), R - R * Math.cos(k), R - R * Math.sin(k)]);
+    }
     per = n * a; area = (n * a * a) / (4 * Math.tan(Math.PI / n)); edge = Array(n).fill(fd(a));
   }
   const objs: Obj[] = [];
