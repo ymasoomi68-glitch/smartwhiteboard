@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import type { TextStyle } from './components/canvas/Board';
 import FrameGuide from './components/recording/FrameGuide';
@@ -10,6 +10,7 @@ import TopBar from './components/toolbar/TopBar';
 import PageBar from './components/toolbar/PageBar';
 import SelectionBar from './components/toolbar/SelectionBar';
 import OptionsBar from './components/toolbar/OptionsBar';
+import ExportArea, { type Area } from './components/dialogs/ExportArea';
 import { useNudge, type NudgeState } from './hooks/useNudge';
 import LessonBar, { activeLesson } from './components/toolbar/LessonBar';
 import { play } from './features/symmetry/play';
@@ -279,6 +280,8 @@ export default function App() {
   }, [views, pageKey, projectId]);
   const h = page ? (hist.current[page.id] ??= { past: [], future: [] }) : null;
 
+  const [exporting, setExporting] = useState(false);
+  const closeExport = useCallback(() => setExporting(false), []);
   const nudge = useRef<NudgeState | null>(null);
   useNudge(nudge);
 
@@ -478,22 +481,25 @@ export default function App() {
     const wx = (cx - view.x) / view.scale, wy = (cy - view.y) / view.scale;
     setView({ scale: ns, x: cx - wx * ns, y: cy - wy * ns });
   };
-  const exportPng = () => {
+  /** area: بخش انتخاب‌شده؛ null یعنی هر آنچه دیده می‌شود */
+  const savePng = (area: Area | null) => {
+    setExporting(false);
     const st = stageRef.current;
     if (!st) return;
     const tr = st.findOne('Transformer');
     tr?.hide();
-    const url = st.toDataURL({ pixelRatio: 2 });
+    // بخش کوچک با وضوح بیشتر ذخیره می‌شود تا هنگام بزرگ‌نمایی تار نشود
+    const url = st.toDataURL(area ? { ...area, pixelRatio: Math.min(4, Math.max(2, 1600 / area.width)) } : { pixelRatio: 2 });
     tr?.show();
     const a = document.createElement('a');
-    a.href = url; a.download = `${safeName(`${doc.name}-${page.name}`)}.png`; a.click();
+    a.href = url; a.download = `${safeName(`${doc.name}-${page.name}`)}${area ? '-بخش' : ''}.png`; a.click();
   };
 
   return (
     <div className="flex h-full flex-col bg-slate-200">
       <TopBar compact={layout === 'phone'} straighten={straighten} setStraighten={setStraighten}
         name={doc.name} setName={(name) => setDoc({ ...doc, name })} status={status}
-        canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={exportPng}
+        canUndo={h.past.length > 0} canRedo={h.future.length > 0} undo={undo} redo={redo} clear={clear} exportPng={() => setExporting(true)}
         errorText={errorText} panel={panel} setPanel={setPanel} full={full} toggleFull={toggleFull} recording={recStatus === 'recording' || recStatus === 'paused'}
       />
       <div className="flex min-h-0 flex-1">
@@ -518,6 +524,7 @@ export default function App() {
           {convert && <Mp4Convert blob={convert.blob} meta={convert.meta} onClose={(id) => { setConvert(null); setRecFocus(id); setRecVersion((v) => v + 1); setPanel('rec'); }} />}
           <PwaBanner busy={recStatus !== 'idle'} />
           {magic.ui}
+          {exporting && <ExportArea onSave={savePng} onClose={closeExport} target={() => stageRef.current?.container()} />}
           <LessonBar list={lessonObjs} onNext={nextStep} onReset={resetSteps} onReplay={() => animate(lessonObjs.filter((o) => !o.hidden && o.type === 'shape' && o.anim))} />
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar

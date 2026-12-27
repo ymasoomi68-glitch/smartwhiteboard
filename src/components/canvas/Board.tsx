@@ -552,7 +552,7 @@ export default function Board({ objects, bg, tool, cfg, straighten, view, setVie
   }), []);
   const shown = live ?? objects;
   return (
-    <div ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool), background: pdf ? '#cbd5e1' : '#ffffff' }}>
+    <div dir="ltr" ref={box} className="absolute inset-0" style={{ touchAction: 'none', cursor: cursorFor(tool), background: pdf ? '#cbd5e1' : '#ffffff' }}>
       <Stage
         ref={stageRef} width={size.w} height={size.h} x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}

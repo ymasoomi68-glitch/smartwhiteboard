@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Konva from 'konva';
-import { localizeDigits, textDir } from '../../utils/text';
+import { bidiDir, isolateMath, localizeDigits, stripMarks, textDir } from '../../utils/text';
 
 interface Props {
   left: number; top: number; width?: number; height?: number; fontSize: number;
@@ -41,12 +41,25 @@ export default function TextEditor(p: Props) {
   const free = p.width === undefined;
   const width = free ? Math.max(p.fontSize * 1.5, measureText(v, p.fontSize, p.family, p.bold, p.italic) + 8) : p.width;
   const rows = v.split('\n').length;
+  // نمایش داخل کادر همان ترتیبی است که روی تخته دیده می‌شود
+  const shown = isolateMath(v);
+  /** جای مکان‌نما در متنِ نشانه‌دار، برای جایی n در متن اصلی */
+  const markedAt = (m: string, n: number) => { let i = 0; for (let seen = 0; i < m.length && seen < n; i++) if (stripMarks(m[i])) seen++; return i; };
   return (
     <textarea
-      ref={ref} dir={dir} value={v} aria-label="ویرایش متن" spellCheck={false}
+      ref={ref} dir={v ? bidiDir(v) : 'rtl'} value={shown} aria-label="ویرایش متن" spellCheck={false}
       onChange={(e) => {
-        const el = e.target, a = el.selectionStart, b = el.selectionEnd, next = localizeDigits(el.value);
-        if (next !== el.value) { el.value = next; el.setSelectionRange(a, b); }
+        const el = e.target, raw = stripMarks(el.value);
+        let a = stripMarks(el.value.slice(0, el.selectionStart)).length, b = stripMarks(el.value.slice(0, el.selectionEnd)).length;
+        let next = localizeDigits(raw);
+        // اگر فقط یک نشانهٔ ناپیدا پاک شده باشد، نویسهٔ کنار آن پاک می‌شود
+        if (raw === v && el.value.length < shown.length) {
+          const fwd = (e.nativeEvent as InputEvent).inputType === 'deleteContentForward';
+          if (!fwd && a > 0) { next = v.slice(0, a - 1) + v.slice(a); a = b = a - 1; }
+          else if (fwd) next = v.slice(0, a) + v.slice(a + 1);
+        }
+        const marked = isolateMath(next);
+        if (marked !== el.value) { el.value = marked; el.setSelectionRange(markedAt(marked, a), markedAt(marked, b)); }
         setV(next);
       }}
       onBlur={(e) => { if (!(e.relatedTarget as Element | null)?.closest('[data-keep-editing]')) finish(); }}
@@ -59,7 +72,7 @@ export default function TextEditor(p: Props) {
         overflow: 'hidden', whiteSpace: free ? 'pre' : undefined,
         fontSize: p.fontSize, fontFamily: `${p.family}, Vazirmatn, sans-serif`, color: p.color,
         fontWeight: p.bold ? 700 : 400, fontStyle: p.italic ? 'italic' : 'normal', lineHeight: 1.4,
-        textAlign: p.center ? 'center' : undefined, background: 'rgba(255,255,255,.85)',
+        textAlign: p.center ? 'center' : dir === 'rtl' ? 'right' : 'left', background: 'rgba(255,255,255,.85)',
         border: '1.5px dashed #0f9d8a', outline: 'none', resize: 'none', padding: 0, margin: 0, zIndex: 5,
       }}
     />

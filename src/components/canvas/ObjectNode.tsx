@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react';
 import { Group, Line, Arrow, Rect, Circle, Ellipse, Path, Text, Wedge, Shape, Image as KImage } from 'react-konva';
+import { bidiDir, isolateMath } from '../../utils/text';
 import type Konva from 'konva';
 import { traceSmooth } from '../../features/drawing/smoothCurve';
 import type { ImageObj, Obj, ShapeObj, TableObj, TextObj } from '../../types';
@@ -107,7 +108,7 @@ function ShapeView({ o }: { o: ShapeObj }) {
 
 const TextView = ({ o }: { o: TextObj }) => (
   <Text
-    text={o.text} width={o.w} align={o.align} fontSize={o.fontSize} fill={o.color} lineHeight={1.4}
+    text={isolateMath(o.text)} direction={bidiDir(o.text)} width={o.w} align={o.align} fontSize={o.fontSize} fill={o.color} lineHeight={1.4}
     fontFamily={`${o.family}, Vazirmatn, sans-serif`}
     fontStyle={[o.italic ? 'italic' : '', o.bold ? 'bold' : ''].filter(Boolean).join(' ') || 'normal'}
   />
@@ -124,7 +125,7 @@ const TableView = ({ o }: { o: TableObj }) => (
       row.map((t, c) => (
         <Group key={`${r}-${c}`} x={c * o.cw} y={r * o.ch}>
           <Rect width={o.cw} height={o.ch} fill="#ffffff" stroke={o.color} strokeWidth={1.5} />
-          <Text text={t} width={o.cw} height={o.ch} padding={6} fontSize={18} fontFamily="Vazirmatn, sans-serif" fill={o.color} align="center" verticalAlign="middle" />
+          <Text text={isolateMath(t)} direction={bidiDir(t)} width={o.cw} height={o.ch} padding={6} fontSize={18} fontFamily="Vazirmatn, sans-serif" fill={o.color} align="center" verticalAlign="middle" />
         </Group>
       )),
     )}
