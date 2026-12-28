@@ -28,6 +28,7 @@ import DialogHost, { askConfirm, askPrompt, showAlert } from './components/dialo
 import { useMagicPen } from './components/magic-pen/useMagicPen';
 import Mp4Convert from './components/recording/Mp4Convert';
 import { bookLayout, fileIndexes, slotAt } from './utils/book';
+import { relocate } from './utils/relocate';
 import { toEnDigits } from './utils/text';
 import { pointer } from './features/screen-recorder/pointer';
 import { saveRecording, type RecMeta } from './services/recording/videoStore';
@@ -81,6 +82,8 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const hist = useRef<Record<string, Hist>>({});
+  type Link = { other: string; from: Obj[]; to: Obj[] };
+  const links = useRef({ undo: new WeakMap<Obj[], Link>(), redo: new WeakMap<Obj[], Link>() });
   const clip = useRef<Obj[]>([]);
   const act = useRef<Record<string, () => void>>({});
   const fileRef = useRef<HTMLInputElement>(null);
@@ -296,6 +299,23 @@ export default function App() {
     if (h.past.length > HIST_MAX) h.past.shift();
     updatePage((p) => ({ ...p, objects: next }));
   };
+  /** پایان جابه‌جایی/تغییر اندازه: چیزی که روی صفحهٔ دیگر رها شده به همان صفحه منتقل می‌شود */
+  const move = (next: Obj[], ids: string[]) => {
+    const r = slots && relocate(slots, page.id, next, ids);
+    if (!r) return commit(next);
+    const before = objs, dstBefore = doc.pages[r.index].objects;
+    const hd = (hist.current[r.dstId] ??= { past: [], future: [] });
+    for (const [hh, snap] of [[h, before], [hd, dstBefore]] as const) {
+      hh.past.push(snap); hh.future = [];
+      if (hh.past.length > HIST_MAX) hh.past.shift();
+    }
+    // دو صفحه با هم واگرد/دوباره می‌شوند
+    const onDst = { other: r.dstId, from: dstBefore, to: r.dst }, onSrc = { other: page.id, from: before, to: r.src };
+    links.current.undo.set(before, onDst); links.current.undo.set(dstBefore, onSrc);
+    links.current.redo.set(r.src, onDst); links.current.redo.set(r.dst, onSrc);
+    setDoc((d) => d && { ...d, current: r.index, pages: d.pages.map((p) => (p.id === page.id ? { ...p, objects: r.src } : p.id === r.dstId ? { ...p, objects: r.dst } : p)) });
+    setSel(r.ids);
+  };
   const selObjs = objs.filter((o) => sel.includes(o.id));
   const patchSel = (fn: (o: Obj) => Obj) => selObjs.length && commit(objs.map((o) => (sel.includes(o.id) ? fn(o) : o)));
 
@@ -343,7 +363,7 @@ export default function App() {
     const within = (v: number, max: number) => Math.min(max - 20, Math.max(20, v));
     return { x: within(((st?.width() ?? 600) / 2 - view.x) / view.scale, size.w), y: within(((st?.height() ?? 400) / 2 - view.y) / view.scale, size.h) };
   };
-  nudge.current = { enabled: tool === 'select', pageId: page.id, objs, sel, scale: view.scale, stage: stageRef.current, commit };
+  nudge.current = { enabled: tool === 'select', pageId: page.id, objs, sel, scale: view.scale, stage: stageRef.current, commit: (next) => move(next, sel) };
   const insert = (o: Obj) => { commit([...objs, o]); setSel([o.id]); setTool('select'); };
 
   const copy = () => { if (selObjs.length) clip.current = selObjs.map((o) => ({ ...o })); };
@@ -367,8 +387,28 @@ export default function App() {
     else for (let i = 1; i < a.length; i++) if (isS(a[i]) && !isS(a[i - 1])) [a[i], a[i - 1]] = [a[i - 1], a[i]];
     commit(a);
   };
-  const undo = () => { const prev = h.past.pop(); if (!prev) return; h.future.push(objs); if (h.future.length > HIST_MAX) h.future.shift(); updatePage((p) => ({ ...p, objects: prev })); tick((n) => n + 1); };
-  const redo = () => { const next = h.future.pop(); if (!next) return; h.past.push(objs); updatePage((p) => ({ ...p, objects: next })); tick((n) => n + 1); };
+  /** یک گام واگرد/دوباره؛ اگر آن گام بین دو صفحه بوده، صفحهٔ دیگر هم برمی‌گردد */
+  const step = (back: boolean) => {
+    const snap = (back ? h.past : h.future).pop();
+    if (!snap) return;
+    const keep = back ? h.future : h.past;
+    keep.push(objs);
+    if (keep.length > HIST_MAX) keep.shift();
+    const link = links.current[back ? 'undo' : 'redo'].get(snap);
+    const other = link && doc.pages.find((p) => p.id === link.other);
+    const [now, then] = link ? (back ? [link.to, link.from] : [link.from, link.to]) : [];
+    const both = other && other.objects === now ? then : undefined;
+    if (both) {
+      const ho = (hist.current[other!.id] ??= { past: [], future: [] });
+      (back ? ho.past : ho.future).pop();
+      (back ? ho.future : ho.past).push(now!);
+      setSel([]);
+    }
+    setDoc((d) => d && { ...d, pages: d.pages.map((p) => (p.id === page.id ? { ...p, objects: snap } : both && p.id === other!.id ? { ...p, objects: both } : p)) });
+    tick((n) => n + 1);
+  };
+  const undo = () => step(true);
+  const redo = () => step(false);
   const clear = async () => { if (objs.length && await askConfirm('همهٔ محتوای این صفحه پاک شود؟')) { commit([]); setSel([]); } };
 
   act.current = {
@@ -508,7 +548,7 @@ export default function App() {
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-hidden">
           <Board
             key={viewKey} pageId={page.id} slots={slots} activate={(i) => setDoc((d) => d && { ...d, current: i })} objects={objs} bg={page.bg} tool={tool} cfg={cfgs[tool]} straighten={straighten} view={view} setView={setView}
-            sheet={pageSize(page)} onCommit={commit} onInkStart={magic.hold} onInk={magic.add} textStyle={textStyle} onTextStyle={setTextStyle} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
+            sheet={pageSize(page)} onCommit={commit} onMove={move} onInkStart={magic.hold} onInk={magic.add} textStyle={textStyle} onTextStyle={setTextStyle} sel={sel} setSel={setSel} stageRef={stageRef} pdf={page.pdf}
           />
           {frame && (panel === 'rec' || recStatus !== 'idle') && <FrameGuide aspect={frame} />}
           <OptionsBar onTrain={magic.train} tool={textStyle ? 'text' : tool} cfg={textStyle ? { ...cfgs.text, ...textStyle } : cfgs[tool]} straighten={straighten} setStraighten={setStraighten}

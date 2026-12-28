@@ -23,7 +23,7 @@ import { constrain } from '../../utils/constrain';
 
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; straighten: boolean; view: View;
-  setView: (v: View, rebase?: boolean) => void; onCommit: (o: Obj[]) => void;
+  setView: (v: View, rebase?: boolean) => void; onCommit: (o: Obj[]) => void; onMove: (o: Obj[], ids: string[]) => void;
   /** قلم جادویی: شروع خط و پایان خط */
   onInkStart?: () => void; onInk?: (pageId: string, id: string) => void;
   /** سبک متنِ در حال نوشتن (از نوار گزینه‌ها) و اعلام شروع/پایان ویرایش */
@@ -42,7 +42,7 @@ const clampScale = (s: number) => Math.min(5, Math.max(0.2, s));
 const LINE_PX = 33; // تبدیل deltaMode=خط به پیکسل
 type P2 = { x: number; y: number };
 
-export default function Board({ sheet, objects, bg, tool, cfg, straighten, view, setView, onCommit, sel, setSel: select, stageRef, pdf, slots, pageId, activate, onInkStart, onInk, textStyle, onTextStyle }: Props) {
+export default function Board({ sheet, objects, bg, tool, cfg, straighten, view, setView, onCommit, onMove, sel, setSel: select, stageRef, pdf, slots, pageId, activate, onInkStart, onInk, textStyle, onTextStyle }: Props) {
   const isInk = tool === 'pen' || tool === 'magic' || tool === 'marker';
   // انتخابِ تصویر، نوشته‌های رویش را هم همراه می‌آورد
   const setSel = (ids: string[]) => select(withRiders(objects, ids));
@@ -54,7 +54,9 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
   const [live, setLive] = useState<Obj[] | null>(null);
   const [marq, setMarq] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const drawing = useRef(false), switching = useRef(false), pendingUp = useRef(false);
+  const drawing = useRef(false), switching = useRef(false);
+  const pendingUp = useRef<Konva.KonvaEventObject<PointerEvent> | null>(null);
+  const toolRef = useRef(tool); toolRef.current = tool;
   const start = useRef({ x: 0, y: 0 });
   const dragStart = useRef<{ id: string; x: number; y: number }[]>([]);
   const pointers = useRef(new Map<number, P2>());
@@ -160,12 +162,15 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     // لمس/قلم/کلیک روی صفحهٔ دیگرِ کتاب: اول همان صفحه جاری می‌شود، بعد همین رویداد ادامه پیدا می‌کند
     if (mine && slots && tool !== 'hand' && !drawing.current && pointers.current.size === 0 && !(pe.pointerType === 'mouse' && pe.button !== 0) && !e.target.findAncestor('Transformer', true)) {
       stageRef.current!.setPointersPositions(pe);
-      const at = slotAt(slots, mine.top + pos().y);
+      // کلیک روی خودِ یک شیء، صفحهٔ صاحبِ آن را جاری می‌کند؛ حتی اگر بیرون از برگه‌اش افتاده باشد
+      const hit = (tool === 'select' || tool === 'text') && e.target.findAncestor('.obj', true);
+      const owner = hit ? slots.find((s) => (s.page.id === pageId ? objects : s.page.objects).some((o) => o.id === hit.id())) : undefined;
+      const at = owner ?? slotAt(slots, mine.top + pos().y);
       if (at.page.id !== pageId) {
         if (editing) (document.activeElement as HTMLElement | null)?.blur();
         flushSync(() => activate(at.index));
         setTimeout(() => downRef.current(e), 0);
-        pendingUp.current = false;
+        pendingUp.current = null;
         switching.current = true;
         return;
       }
@@ -336,7 +341,7 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
   };
 
   const up = (e?: Konva.KonvaEventObject<PointerEvent>) => {
-    if (switching.current) pendingUp.current = true; // کلیک خیلی کوتاه، پیش از جاری‌شدن صفحه
+    if (switching.current && e) pendingUp.current = e; // کلیک خیلی کوتاه، پیش از جاری‌شدن صفحه
     if (e?.evt.pointerType === 'touch') {
       pointers.current.delete(e.evt.pointerId);
       if (pointers.current.size < 2 && pinch.current) {
@@ -447,7 +452,7 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     const m = new Map<string, { x: number; y: number }>();
     for (const s of dragStart.current) { const n = layerRef.current?.findOne('#' + s.id); if (n) m.set(s.id, { x: n.x(), y: n.y() }); }
     dragStart.current = [];
-    if (m.size) onCommit(objects.map((o) => (m.has(o.id) ? { ...o, ...m.get(o.id)! } : o)));
+    if (m.size) onMove(objects.map((o) => (m.has(o.id) ? { ...o, ...m.get(o.id)! } : o)), [...m.keys()]);
   };
 
   const dbl = (o: Obj) => {
@@ -524,7 +529,8 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
   downRef.current = (e) => {
     switching.current = false;
     down(e);
-    if (pendingUp.current) { pendingUp.current = false; up(); }
+    const lifted = pendingUp.current;
+    if (lifted) { pendingUp.current = null; up(lifted); } // انگشت پیش از عوض‌شدن صفحه برداشته شده بود
   };
   // پیگیری اشاره‌گر برای مکان‌نمای ضبط
   useEffect(() => {
@@ -532,11 +538,18 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     const other = (e: PointerEvent) => pointer.stroking && e.pointerId !== inkId.current; // کف دست مکان‌نمای ویدئو را نمی‌پراند
     const at = (e: PointerEvent) => { if (other(e)) return; const r = el.getBoundingClientRect(); pointer.x = e.clientX - r.left; pointer.y = e.clientY - r.top; pointer.inside = true; };
     const dn = (e: PointerEvent) => { at(e); pointer.down = true; };
-    const upd = (e: PointerEvent) => { if (other(e)) return; pointer.down = false; if (e.pointerType === 'touch') pointer.inside = false; };
+    const upd = (e: PointerEvent) => { pointers.current.delete(e.pointerId); if (other(e)) return; pointer.down = false; if (e.pointerType === 'touch') pointer.inside = false; };
     const out = () => { pointer.inside = false; };
+    // در موبایل، «کلیک موسِ ساختگی» پس از ضربه کادرِ تازه‌بازشدهٔ متن را می‌بست
+    const touchEnd = (e: TouchEvent) => {
+      const typing = toolRef.current === 'text' || document.activeElement?.tagName === 'TEXTAREA';
+      if (typing && e.cancelable && e.target instanceof HTMLCanvasElement) e.preventDefault();
+    };
+    el.addEventListener('touchend', touchEnd, { passive: false });
     el.addEventListener('pointermove', at); el.addEventListener('pointerdown', dn); el.addEventListener('pointerleave', out);
     window.addEventListener('pointerup', upd); window.addEventListener('pointercancel', upd);
     return () => {
+      el.removeEventListener('touchend', touchEnd);
       el.removeEventListener('pointermove', at); el.removeEventListener('pointerdown', dn); el.removeEventListener('pointerleave', out);
       window.removeEventListener('pointerup', upd); window.removeEventListener('pointercancel', upd);
       pointer.down = false; pointer.inside = false;
@@ -599,10 +612,10 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
               boundBoxFunc={(o, n) => (n.width < 8 || n.height < 8 ? o : n)}
               onTransformEnd={() => {
                 const m = new Map(trRef.current!.nodes().map((n) => [n.id(), n]));
-                onCommit(objects.map((o) => {
+                onMove(objects.map((o) => {
                   const n = m.get(o.id);
                   return n ? { ...o, x: n.x(), y: n.y(), rotation: n.rotation(), scaleX: n.scaleX(), scaleY: n.scaleY() } : o;
-                }));
+                }), [...m.keys()]);
               }}
             />
           )}
