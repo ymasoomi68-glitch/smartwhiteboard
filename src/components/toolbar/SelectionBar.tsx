@@ -1,4 +1,4 @@
-import { Copy, Scissors, ClipboardPaste, Trash2, Lock, Unlock, Group, Ungroup, ArrowUpToLine, ArrowUp, ArrowDown, ArrowDownToLine, Bold, Italic, Plus, Minus, FlipHorizontal2, FlipVertical2, RotateCw, MoreHorizontal } from 'lucide-react';
+import { Copy, Scissors, ClipboardPaste, Trash2, Lock, Unlock, Group, Ungroup, ArrowUpToLine, ArrowUp, ArrowDown, ArrowDownToLine, Bold, Italic, Plus, Minus, FlipHorizontal2, FlipVertical2, RotateCw, MoreHorizontal, SquareSplitHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { FONTS, type Obj, type TextObj } from '../../types';
 
@@ -8,6 +8,7 @@ export interface SelActions {
   order: (m: 'front' | 'forward' | 'backward' | 'back') => void;
   mirror: (m: 'h' | 'v') => void; rot90: () => void;
   patch: (fn: (o: Obj) => Obj) => void;
+  symmetry: () => void;
 }
 interface Props { objs: Obj[]; canPaste: boolean; a: SelActions; compact?: boolean }
 
@@ -52,6 +53,7 @@ export default function SelectionBar({ objs, canPaste, a, compact }: Props) {
       <B label="تقارن افقی (کپی آینه‌ای چپ-راست)" onClick={() => a.mirror('h')}><FlipHorizontal2 size={18} /></B>
       <B label="تقارن عمودی (کپی آینه‌ای بالا-پایین)" onClick={() => a.mirror('v')}><FlipVertical2 size={18} /></B>
       <B label="کپی چرخیده ۹۰ درجه" onClick={a.rot90}><RotateCw size={18} /></B>
+      <B label="تقارن: خط یا مرکز را خودم مشخص می‌کنم" onClick={a.symmetry}><SquareSplitHorizontal size={18} /></B>
       {!compact && picker && (<><Sep />{picker}</>)}
       {allText && (
         <>

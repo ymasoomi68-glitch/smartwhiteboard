@@ -18,6 +18,9 @@ const LETTER = /[A-Za-z\u00C0-\u024F\u05D0-\u05EA\u0621-\u064A\u0671-\u06D3\u06F
 /** جهت پایهٔ رسم: بدون هیچ حرفی (فقط عدد و علامت) یعنی چپ‌به‌راست */
 export const bidiDir = (s: string): 'rtl' | 'ltr' => (LETTER.test(s) ? textDir(s) : 'ltr');
 
+/** فقط عدد و علامت (بدون حرف): از چپ به راست نوشته می‌شود و لبهٔ چپش ثابت می‌ماند */
+export const isNumeric = (s: string) => /[0-9\u0660-\u0669\u06F0-\u06F9]/.test(s) && !LETTER.test(s);
+
 const D = '0-9\\u06F0-\\u06F9\\u0660-\\u0669';
 const RUN = new RegExp(`[${D}+\\-−×÷*/=<>≤≥≠()\\[\\]{}.,٫٬%٪°□؟?…_ \\t]+`, 'g');
 const OPERATOR = /[+\-−×÷*=<>≤≥≠]/;

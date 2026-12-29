@@ -10,7 +10,7 @@ const sample = (n: number, f: (t: number) => [number, number]) => {
 const rectPts = (x: number, y: number, w: number, h: number) => [x, y, x + w, y, x + w, y + h, x, y + h];
 
 /** خط‌های تشکیل‌دهندهٔ شکل در مختصات محلی (هم‌خوان با رسم در ObjectNode) */
-function paths(o: ShapeObj): Path[] {
+export function paths(o: ShapeObj): Path[] {
   const { dx, dy } = o, ax = Math.abs(dx), ay = Math.abs(dy), sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -1 : 1;
   const ell = (cx: number, cy: number, rx: number, ry: number): Path => ({ pts: sample(48, (t) => [cx + rx * Math.cos(t * 2 * Math.PI), cy + ry * Math.sin(t * 2 * Math.PI)]), closed: true });
   switch (o.shape) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Konva from 'konva';
-import { bidiDir, isolateMath, localizeDigits, stripMarks, textDir } from '../../utils/text';
+import { bidiDir, isNumeric, isolateMath, localizeDigits, stripMarks, textDir } from '../../utils/text';
 
 interface Props {
   left: number; top: number; width?: number; height?: number; fontSize: number;
@@ -41,6 +41,21 @@ export default function TextEditor(p: Props) {
   const free = p.width === undefined;
   const width = free ? Math.max(p.fontSize * 1.5, measureText(v, p.fontSize, p.family, p.bold, p.italic) + 8) : p.width;
   const rows = v.split('\n').length;
+  // عدد: از لبهٔ چپِ ثابت جلو می‌رود؛ متن فارسی: لبهٔ راست ثابت
+  const numeric = isNumeric(v);
+  const anchor = useRef<{ left: number; right: number } | null>(null);
+  if (free && !anchor.current) {
+    const right = p.right ?? p.left + width!;
+    const left = dir === 'rtl' && !numeric && p.right !== undefined ? Math.max(0, right - width!) : p.left === right ? Math.max(0, right - width!) : p.left;
+    anchor.current = { left, right: Math.max(right, left + width!) };
+    if (p.right !== undefined && !numeric) anchor.current.right = p.right;
+  }
+  let left = p.left;
+  if (free) {
+    const a = anchor.current!;
+    if (numeric) { left = a.left; a.right = left + width!; }
+    else if (dir === 'rtl' && p.right !== undefined) { left = Math.max(0, a.right - width!); if (v) a.left = left; }
+  }
   // نمایش داخل کادر همان ترتیبی است که روی تخته دیده می‌شود
   const shown = isolateMath(v);
   /** جای مکان‌نما در متنِ نشانه‌دار، برای جایی n در متن اصلی */
@@ -67,13 +82,14 @@ export default function TextEditor(p: Props) {
         if (e.key === 'Escape' || (p.single && e.key === 'Enter') || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); finish(); }
       }}
       style={{
-        position: 'absolute', left: free && dir === 'rtl' && p.right !== undefined ? Math.max(0, p.right - width!) : p.left, top: p.top, width,
+        position: 'absolute', left, top: p.top, width,
         height: free ? Math.max(1.6, rows * 1.4 + 0.2) * p.fontSize : p.height, minHeight: p.fontSize * 1.6,
         overflow: 'hidden', whiteSpace: free ? 'pre' : undefined,
         fontSize: p.fontSize, fontFamily: `${p.family}, Vazirmatn, sans-serif`, color: p.color,
         fontWeight: p.bold ? 700 : 400, fontStyle: p.italic ? 'italic' : 'normal', lineHeight: 1.4,
-        textAlign: p.center ? 'center' : dir === 'rtl' ? 'right' : 'left', background: 'rgba(255,255,255,.85)',
-        border: '1.5px dashed #0f9d8a', outline: 'none', resize: 'none', padding: 0, margin: 0, zIndex: 5,
+        textAlign: numeric ? 'left' : p.center ? 'center' : dir === 'rtl' ? 'right' : 'left',
+        paddingLeft: numeric && p.center ? Math.max(0, Math.min(p.width! * 0.2, p.width! - measureText(v, p.fontSize, p.family, p.bold, p.italic) - 4)) : 0, background: 'rgba(255,255,255,.85)',
+        border: '1.5px dashed #0f9d8a', outline: 'none', resize: 'none', paddingTop: 0, paddingBottom: 0, paddingRight: 0, margin: 0, zIndex: 5,
       }}
     />
   );

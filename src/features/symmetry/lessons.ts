@@ -330,6 +330,7 @@ function polygons(p: Params): Gen {
 }
 
 export const SYMMETRY_TOOLS: MathTool[] = [
+  { id: 'sym-own', group: GROUP, title: 'تقارن دلخواه (شکل و خط خودم)', custom: 'symmetry', fields: [] },
   { id: 'sym-image', group: GROUP, title: 'قرینه‌یابی', hint: 'قرینهٔ نقطه، پاره‌خط یا شکل نسبت به خط. برای «شکل دلخواه» رأس‌ها را به ترتیب روی صفحهٔ کوچک بزنید.', gen: findImage, fields: [
     sel('shape', 'شکل', 'triangle', [['point', 'نقطه'], ['segment', 'پاره‌خط'], ['triangle', 'مثلث'], ['lshape', 'شکل شکسته (کتاب)'], ['arrow', 'فلش'], ['custom', 'شکل دلخواه']]),
     sel('axis', 'خط تقارن', 'v', [['v', 'عمودی'], ['h', 'افقی'], ['d', 'مورب']]),

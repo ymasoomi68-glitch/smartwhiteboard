@@ -94,14 +94,40 @@ function lines(p: Params): Gen {
   return { objs, w: 260, h: 230 };
 }
 
-function ruler(p: Params): Gen {
-  const len = num(p, 'len', 5, 30), U = 38, objs: Obj[] = [rect(10, 10, len * U, 52, { fillColor: '#fef3c7', color: '#92400e' })];
-  for (let i = 0; i <= len * 2; i++) {
-    const x = 10 + i * (U / 2), big = i % 2 === 0;
-    objs.push(line(x, 10, x, big ? 36 : 24, { color: '#92400e', width: 1.5 }));
-    if (big) objs.push(ctext(x, 38, fd(i / 2), { w: 32, fontSize: 14, color: '#92400e' }));
+const CM = 38, WOOD = '#92400e';
+/** دندانه‌های میلی‌متری به‌صورت یک خط شکسته (سبک‌تر از صدها خط جدا). from نقطهٔ صفر، u جهت لبه، n جهت داخل */
+function mmTicks(from: [number, number], u: [number, number], n: [number, number], mm: number): Obj {
+  const pts: number[] = [];
+  for (let i = 0; i <= mm; i++) {
+    const x = from[0] + u[0] * i * (CM / 10), y = from[1] + u[1] * i * (CM / 10), h = i % 10 === 0 ? 17 : i % 5 === 0 ? 12 : 7;
+    pts.push(x, y, x + n[0] * h, y + n[1] * h, x, y);
   }
-  return { objs, w: len * U + 20, h: 74 };
+  return poly(pts, { open: true, color: WOOD, width: 0.8 });
+}
+
+function ruler(p: Params): Gen {
+  const len = Math.round(num(p, 'len', 5, 30)), W = len * CM + 28;
+  const objs: Obj[] = [rect(10, 10, W, 56, { fillColor: '#fef3c7', color: WOOD, guide: CM }), mmTicks([24, 10], [1, 0], [0, 1], len * 10)];
+  for (let i = 0; i <= len; i++) objs.push(ctext(24 + i * CM, 31, fd(i), { w: 32, fontSize: 13, color: WOOD }));
+  return { objs, w: W + 20, h: 78 };
+}
+
+function setSquare(p: Params): Gen {
+  const half = str(p, 'kind') === '30', len = Math.round(num(p, 'len', 4, 12));
+  const bw = len * CM, hh = half ? Math.round(bw * Math.sqrt(3)) : bw, x0 = 10, y0 = 10 + hh;
+  const objs: Obj[] = [
+    poly([x0, y0, x0 + bw, y0, x0, 10], { color: WOOD, width: 2, fillColor: '#bae6fd80', guide: CM }),
+    mmTicks([x0, y0], [1, 0], [0, -1], len * 10 - 10),
+    mmTicks([x0, y0], [0, -1], [1, 0], Math.floor(hh / (CM / 10)) - 10),
+    poly([x0 + 40, y0 - 40, x0 + 54, y0 - 40, x0 + 54, y0 - 26], { open: true, color: WOOD, width: 1.2 }),
+  ];
+  // عددها فقط جایی که داخل گونیا جا می‌شوند
+  const fits = (x: number, y: number) => x / bw + y / hh < 0.93;
+  for (let i = 1; i <= len; i++) if (fits(i * CM, 30)) objs.push(ctext(x0 + i * CM, y0 - 34, fd(i), { w: 28, fontSize: 13, color: WOOD }));
+  for (let i = 2; i * CM < hh; i++) if (fits(30, i * CM)) objs.push(ctext(x0 + 29, y0 - i * CM - 9, fd(i), { w: 24, fontSize: 13, color: WOOD }));
+  const corner = (x: number, y: number, deg: number) => ctext(x, y, `${fd(deg)}°`, { w: 36, fontSize: 13, color: WOOD });
+  objs.push(corner(x0 + bw * 0.62, y0 - 62, half ? 60 : 45), corner(x0 + 62, 10 + hh * 0.4, half ? 30 : 45));
+  return { objs, w: bw + 20, h: hh + 20 };
 }
 
 function protractor(): Gen {
@@ -165,7 +191,8 @@ export const GEOMETRY_TOOLS: MathTool[] = [
   },
   { id: 'geo-angle', group: 'هندسه', title: 'زاویه و اندازهٔ آن', fields: [nf('deg', 'درجه', 60, 1, 180)], gen: angle },
   { id: 'geo-lines', group: 'هندسه', title: 'خط‌های موازی و عمود', fields: [{ key: 'kind', label: 'نوع', type: 'select', def: 'parallel', options: [{ v: 'parallel', l: 'موازی' }, { v: 'perp', l: 'عمود' }] }], gen: lines },
-  { id: 'ruler', group: 'هندسه', title: 'خط‌کش', hint: 'روی تخته می‌توانید آن را بچرخانید و جابه‌جا کنید.', fields: [nf('len', 'طول (سانتی‌متر)', 15, 5, 30)], gen: ruler },
+  { id: 'ruler', group: 'هندسه', title: 'خط‌کش', hint: 'با ابزار انتخاب جابه‌جا و بچرخانید. با قلم نزدیک لبه بکشید تا خط صاف شود.', fields: [nf('len', 'طول (سانتی‌متر)', 15, 5, 30)], gen: ruler },
+  { id: 'setsquare', group: 'هندسه', title: 'گونیا', hint: 'با ابزار انتخاب جابه‌جا و بچرخانید. با قلم نزدیک هر ضلع بکشید تا خط صاف شود.', fields: [{ key: 'kind', label: 'نوع', type: 'select', def: '45', options: [{ v: '45', l: '۴۵ درجه' }, { v: '30', l: '۳۰ و ۶۰ درجه' }] }, nf('len', 'ضلع پایین (سانتی‌متر)', 7, 4, 12)], gen: setSquare },
   { id: 'protractor', group: 'هندسه', title: 'نقاله', hint: 'روی تخته می‌توانید آن را بچرخانید و جابه‌جا کنید.', fields: [], gen: protractor },
   {
     id: 'solid', group: 'هندسه', title: 'شکل سه‌بعدی و حجم',

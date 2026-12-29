@@ -8,7 +8,7 @@ import { sanitizeDoc } from '../src/services/storage/sanitize';
 describe('درس‌های تقارن و چندضلعی', () => {
   test('همهٔ حالت‌ها و شکل‌ها ساخته می‌شوند و حرکت‌ها درست تمام می‌شوند', () => {
     let made = 0, rejected: string[] = [];
-    for (const t of SYMMETRY_TOOLS) {
+    for (const t of SYMMETRY_TOOLS.filter((x) => x.gen)) {
       const def: Params = Object.fromEntries(t.fields.map((f) => [f.key, f.def]));
       let cases: Params[] = [def];
       for (const f of t.fields) if (f.type === 'select') cases = cases.flatMap((c) => f.options!.map((o) => ({ ...c, [f.key]: o.v })));

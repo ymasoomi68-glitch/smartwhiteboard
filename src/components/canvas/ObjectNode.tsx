@@ -116,7 +116,14 @@ const TextView = ({ o }: { o: TextObj }) => (
 
 function ImageView({ o }: { o: ImageObj }) {
   const img = useImg(o.src);
-  return <KImage image={img} width={o.w} height={o.h} />;
+  const pic = <KImage image={img} width={o.w} height={o.h} opacity={o.alpha ?? 1} />;
+  const c = o.clip;
+  if (!c) return pic;
+  return (
+    <Group clipFunc={(ctx) => { ctx.beginPath(); for (let i = 0; i + 1 < c.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](c[i], c[i + 1]); ctx.closePath(); }}>
+      {pic}
+    </Group>
+  );
 }
 
 const TableView = ({ o }: { o: TableObj }) => (

@@ -16,7 +16,7 @@ import { BOARD_GREY } from './components/canvas/Background';
 import { LANDSCAPE, PORTRAIT, ensureSheets, isLandscape, orient, pageSize, viewKeyOf } from './utils/sheet';
 import { useNudge, type NudgeState } from './hooks/useNudge';
 import LessonBar, { activeLesson } from './components/toolbar/LessonBar';
-import { play } from './features/symmetry/play';
+import { play, moves } from './features/symmetry/play';
 import MathLab from './components/math-tools/MathLab';
 import PdfPanel from './components/pdf-viewer/PdfPanel';
 import RecordingPanel from './components/recording/RecordingPanel';
@@ -28,6 +28,11 @@ import DialogHost, { askConfirm, askPrompt, showAlert } from './components/dialo
 import { useMagicPen } from './components/magic-pen/useMagicPen';
 import Mp4Convert from './components/recording/Mp4Convert';
 import { bookLayout, fileIndexes, slotAt } from './utils/book';
+import SymStudio, { type SymResult, type SymSource } from './components/symmetry/SymStudio';
+import { pictureLesson, vectorLesson, withGroup, type Axis } from './features/symmetry/custom';
+import { outlineOf } from './features/symmetry/outline';
+import { cutPicture } from './services/symmetry/picture';
+import { unionBox } from './utils/bounds';
 import { relocate } from './utils/relocate';
 import { toEnDigits } from './utils/text';
 import { pointer } from './features/screen-recorder/pointer';
@@ -81,6 +86,8 @@ export default function App() {
   const [full, setFull] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [studio, setStudio] = useState<SymSource | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const hist = useRef<Record<string, Hist>>({});
   type Link = { other: string; from: Obj[]; to: Obj[] };
   const links = useRef({ undo: new WeakMap<Obj[], Link>(), redo: new WeakMap<Obj[], Link>() });
@@ -317,6 +324,46 @@ export default function App() {
     setSel(r.ids);
   };
   const selObjs = objs.filter((o) => sel.includes(o.id));
+  /** ساخت درسِ تقارن از شکل و خط/مرکزی که معلم مشخص کرده */
+  const makeSymmetry = async ({ source, shape, axis }: SymResult) => {
+    setStudio(null);
+    setPreparing(true); // برداشتن عکس از صفحهٔ کتاب کمی طول می‌کشد
+    const chosen = selObjs;
+    // صفحه‌ای که زیر شکل (یا خط) است
+    const world = (p: [number, number]): [number, number] => [(p[0] - view.x) / view.scale, (p[1] - view.y) / view.scale];
+    const probe = source === 'selected' ? null : world([shape[0][0], shape.reduce((s, p) => s + p[1], 0) / shape.length]);
+    const here = slots?.find((s) => s.page.id === page.id);
+    const slot = probe && slots && here ? slotAt(slots, here.top + probe[1]) : here;
+    const target = slot?.page ?? page, index = slot?.index ?? doc.current;
+    const dx = here && slot ? here.left - slot.left : 0, dy = here && slot ? here.top - slot.top : 0;
+    const shift = (p: [number, number]): [number, number] => { const q = world(p); return [q[0] + dx, q[1] + dy]; };
+    const ax: Axis = axis.k === 'line' ? { k: 'line', a: shift(axis.a), b: shift(axis.b) } : { k: 'point', c: shift(axis.c) };
+    try {
+      let made: Obj[];
+      if (source === 'points' || source === 'free') made = vectorLesson(shape.map(shift), ax, true);
+      else if (source === 'selected') {
+        const outline = outlineOf(chosen);
+        if (outline) made = vectorLesson(outline, ax, false);
+        else {
+          const b = unionBox(chosen)!;
+          made = pictureLesson(await cutPicture(target, [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]], chosen), ax);
+        }
+      } else made = pictureLesson(await cutPicture(target, shape.map(shift)), ax);
+      made = withGroup(made, uid());
+      const before = target.objects;
+      const hh = (hist.current[target.id] ??= { past: [], future: [] });
+      hh.past.push(before); hh.future = [];
+      if (hh.past.length > HIST_MAX) hh.past.shift();
+      setDoc((d) => d && { ...d, current: index, pages: d.pages.map((p) => (p.id === target.id ? { ...p, objects: [...p.objects, ...made] } : p)) });
+      setSel([]);
+      // دو فریم تا شیءها روی بوم ساخته شوند
+      requestAnimationFrame(() => animate(made.filter((o) => o.step)));
+    } catch (e) {
+      showAlert((e as Error).message || 'ساخت تقارن انجام نشد');
+    } finally {
+      setPreparing(false);
+    }
+  };
   const patchSel = (fn: (o: Obj) => Obj) => selObjs.length && commit(objs.map((o) => (sel.includes(o.id) ? fn(o) : o)));
 
   const stored = views[viewKey] ?? { x: 0, y: 0, scale: 1 };
@@ -557,7 +604,9 @@ export default function App() {
               const k: Tool = textStyle ? 'text' : tool;
               setCfgs((s) => ({ ...s, [k]: { ...s[k], ...c } }));
             }} />
-          {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} />}
+          {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} onSymmetry={(s) => { setPanel(null); setSel([]); setTool('select'); setStudio(s); }} />}
+          {preparing && <div role="status" className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-slate9 px-4 py-2 text-white shadow-xl">در حال آماده‌سازی…</div>}
+          {studio && <SymStudio source={studio} onClose={() => setStudio(null)} onDone={makeSymmetry} />}
           {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={goPage} goFile={goFile} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {panel === 'settings' && projectId && <SettingsPanel currentId={projectId} version={projVer} onClose={() => setPanel(null)} onSwitch={switchProject} onNew={newProject} onRename={renameProj} onDelete={deleteProj} onRestored={restored} onWipe={wipe} />}
           {panel === 'rec' && <RecordingPanel onFrame={setFrame} store={recorder.store} rec={recorder.rec} version={recVersion} focusId={recFocus} onClose={() => setPanel(null)} />}
@@ -565,12 +614,13 @@ export default function App() {
           {convert && <Mp4Convert blob={convert.blob} meta={convert.meta} onClose={(id) => { setConvert(null); setRecFocus(id); setRecVersion((v) => v + 1); setPanel('rec'); }} />}
           <PwaBanner busy={recStatus !== 'idle'} />
           {magic.ui}
-          <LessonBar list={lessonObjs} onNext={nextStep} onReset={resetSteps} onReplay={() => animate(lessonObjs.filter((o) => !o.hidden && o.type === 'shape' && o.anim))} />
+          <LessonBar list={lessonObjs} onNext={nextStep} onReset={resetSteps} onReplay={() => animate(lessonObjs.filter((o) => !o.hidden && moves(o)))} />
           {tool === 'select' && selObjs.length > 0 && (
             <SelectionBar
               compact={layout !== 'wide'} objs={selObjs} canPaste={clip.current.length > 0}
               a={{
                 copy, cut: act.current.cut, paste, del, order, mirror, rot90, patch: patchSel,
+                symmetry: () => setStudio('selected'),
                 lock: () => { const v = !selObjs.every((o) => o.locked); patchSel((o) => ({ ...o, locked: v })); },
                 group: () => { const g = uid(); patchSel((o) => ({ ...o, groupId: g })); },
                 ungroup: () => patchSel((o) => ({ ...o, groupId: undefined })),

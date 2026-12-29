@@ -13,7 +13,7 @@ export default function LessonBar({ list, onNext, onReplay, onReset }: { list: O
   const total = Math.max(0, ...list.map((o) => o.step ?? 0));
   if (!total) return null;
   const hiddenSteps = list.filter((o) => o.hidden).map((o) => o.step!), done = hiddenSteps.length ? Math.min(...hiddenSteps) - 1 : total;
-  const moved = list.some((o) => o.type === 'shape' && o.anim && !o.hidden);
+  const moved = list.some((o) => (o.type === 'shape' || o.type === 'image') && o.anim && !o.hidden);
   const b = 'flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm hover:bg-white/10 disabled:opacity-30';
   return (
     <div role="toolbar" aria-label="مرحله‌های درس" className="absolute bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-xl bg-slate9 p-1 text-white shadow-lg">

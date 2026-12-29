@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import Konva from 'konva';
 import { useMemo } from 'react';
 import { flushSync } from 'react-dom';
-import { Stage, Layer, Group, Transformer, Rect } from 'react-konva';
+import { Stage, Layer, Group, Transformer, Rect, Label, Tag, Text} from 'react-konva';
 import Background, { BOARD_GREY } from './Background';
 import ObjectNode from './ObjectNode';
 import TextEditor, { measureText } from './TextEditor';
 import { slotAt, type Slot } from '../../utils/book';
 import { withRiders } from '../../utils/attach';
-import { textDir } from '../../utils/text';
+import { textDir, isNumeric } from '../../utils/text';
 import { pointer, union } from '../../features/screen-recorder/pointer';
 import PdfLayer from './PdfLayer';
 import type { Bg, Obj, PdfRef, Sheet, TableObj, TextObj, Tool, ToolCfg, View } from '../../types';
@@ -20,6 +20,7 @@ import { cursorFor, PLUS_CURSOR } from '../../utils/cursors';
 import { InkRenderer } from '../../features/drawing/inkRenderer';
 import { refine } from '../../features/drawing/refine';
 import { constrain } from '../../utils/constrain';
+import { block, edgeAt, guides, onEdge, startEdge, type Edge, type Guide } from '../../utils/guide';
 
 interface Props {
   objects: Obj[]; bg: Bg; tool: Tool; cfg: ToolCfg; straighten: boolean; view: View;
@@ -51,6 +52,9 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
   const trRef = useRef<Konva.Transformer>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [cur, setCur] = useState<Obj | null>(null);
+  const guideRef = useRef<{ edge: Edge; lo: number; hi: number } | null>(null); // خط کنار خط‌کش/گونیا
+  const blockers = useRef<Guide[]>([]);
+  const [measure, setMeasure] = useState<{ x: number; y: number; text: string } | null>(null);
   const [live, setLive] = useState<Obj[] | null>(null);
   const [marq, setMarq] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -80,6 +84,7 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     if (box.current) box.current.style.cursor = cursorFor(tool);
     pointer.stroking = false; pointer.damage = null;
     curRef.current = null; liveRef.current = null; marqRef.current = null; ptsRef.current = [];
+    guideRef.current = null; setMeasure(null);
   };
 
   useEffect(() => {
@@ -226,7 +231,11 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     // خط با رد شدن از روی نوار ابزار یا لبهٔ تخته قطع نمی‌شود
     try { (pe.target as Element).setPointerCapture(pe.pointerId); } catch { /* رویداد ساختگی */ }
     if (tool === 'eraser') { liveRef.current = erase(objects, x, y); setLive(liveRef.current); }
-    else if (isInk) {
+    else if (isInk && (blockers.current = guides(objects), guideRef.current = null, startEdge(blockers.current, [x, y], 22 / view.scale))) {
+      const edge = startEdge(blockers.current, [x, y], 22 / view.scale)!, t = edgeAt(edge, [x, y]);
+      guideRef.current = { edge, lo: t, hi: t };
+      curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool === 'marker' ? 'marker' : 'pen', color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [], smooth: true };
+    } else if (isInk) {
       if (tool === 'magic') onInkStart?.();
       curRef.current = { ...baseObj(0, 0), type: 'stroke', kind: tool === 'marker' ? 'marker' : 'pen', color: cfg.color, width: cfg.width, opacity: cfg.opacity, points: [x, y], smooth: true };
       ptsRef.current = [x, y]; rawRef.current = { x, y }; pendRef.current = null; prevRef.current = { x, y };
@@ -281,10 +290,25 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     if (tip && Math.hypot(tip.x - end.x, tip.y - end.y) > 0.3) tail.push(tip.x, tip.y);
     return tail;
   };
+  /** خط کاملاً صاف کنار لبه، با نمایش طول */
+  const ruled = (pe: PointerEvent) => {
+    const g = guideRef.current, c = curRef.current;
+    if (!g || c?.type !== 'stroke') return;
+    const r = box.current!.getBoundingClientRect(), w = toWorld({ x: pe.clientX - r.left, y: pe.clientY - r.top });
+    const t = edgeAt(g.edge, [w.x, w.y]), off = c.width / 2 + 1;
+    g.lo = Math.min(g.lo, t); g.hi = Math.max(g.hi, t);
+    const a = onEdge(g.edge, g.lo, off), b = onEdge(g.edge, g.hi, off), at = onEdge(g.edge, t, off + 26 / view.scale);
+    curRef.current = { ...c, points: [...a, ...b] }; setCur(curRef.current);
+    setMeasure({ x: at[0], y: at[1], text: `${((g.hi - g.lo) / g.edge.cm).toLocaleString('fa-IR', { maximumFractionDigits: 1 })} سانتی‌متر` });
+  };
   const stroke = (pe: PointerEvent) => {
     const r = box.current!.getBoundingClientRect();
     const list = pe.getCoalescedEvents?.() ?? [];
-    for (const c of list.length ? list : [pe]) { const w = toWorld({ x: c.clientX - r.left, y: c.clientY - r.top }); addPoint(clampX(w.x), clampY(w.y)); }
+    for (const c of list.length ? list : [pe]) {
+      let w = toWorld({ x: c.clientX - r.left, y: c.clientY - r.top });
+      if (blockers.current.length && rawRef.current) { const [x, y] = block(blockers.current, [rawRef.current.x, rawRef.current.y], [w.x, w.y], cfg.width / 2 + 1); w = { x, y }; }
+      addPoint(clampX(w.x), clampY(w.y));
+    }
     drawTip();
   };
 
@@ -335,7 +359,7 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
       if (pe.pointerId !== inkId.current) return;
       const s = inkStart.current;
       s.far ||= Math.hypot(pe.clientX - s.x, pe.clientY - s.y) > 24;
-      stroke(pe);
+      if (guideRef.current) ruled(pe); else stroke(pe);
     }
     else track();
   };
@@ -385,6 +409,10 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
       const obj: TextObj = { ...baseObj(x, y - cfg.fontSize * 0.7), type: 'text', text: '', ...styleOf(cfg) };
       setEditing({ kind: 'text', isNew: true, obj });
       onTextStyle(styleOf(obj));
+    } else if (isInk && guideRef.current) {
+      const c = curRef.current, g = guideRef.current;
+      guideRef.current = null; curRef.current = null; setCur(null); setMeasure(null);
+      if (c?.type === 'stroke' && g.hi - g.lo > 3) onCommit([...objects, c]);
     } else if (isInk) {
       const c = curRef.current;
       const pts = ptsRef.current.length ? ptsRef.current.concat(tailPoints()) : [];
@@ -480,6 +508,11 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
       const place = (): TextObj => {
         const measure = (s: string, f: TextObj = t) => measureText(s, f.fontSize, f.family, f.bold, f.italic);
         const oldW = e.isNew ? 0 : old.w ?? measure(old.text, old);
+        if (isNumeric(val)) {
+          // عدد همان‌جا که تایپ شده می‌ماند (لبهٔ چپ ثابت)
+          const nx = e.isNew ? Math.max(t.x - 1.5 * t.fontSize * t.scaleX, Math.min(t.x, -view.x / view.scale)) : t.x;
+          return { ...t, text: val, w: measure(val), align: 'left', x: nx };
+        }
         if (textDir(val) !== 'rtl') return { ...t, text: val, w: undefined, align: undefined };
         const w = measure(val), dx = (oldW - w) * t.scaleX, a = (t.rotation * Math.PI) / 180;
         let nx = t.x + dx * Math.cos(a);
@@ -599,6 +632,12 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
                   <ObjectNode key={o.id} o={o} draggable={active && tool === 'select' && !o.locked} hidden={editing?.kind === 'text' && editing.obj.id === o.id} h={H} />
                 ))}
                 {active && cur && <ObjectNode o={cur} draggable={false} />}
+                {active && measure && (
+                  <Label x={measure.x} y={measure.y} scaleX={1 / view.scale} scaleY={1 / view.scale}>
+                    <Tag fill="#0f172a" cornerRadius={6} />
+                    <Text text={measure.text} direction="rtl" fontSize={16} fontFamily="Vazirmatn, sans-serif" fill="#ffffff" padding={6} />
+                  </Label>
+                )}
               </Group>
             );
           })}
