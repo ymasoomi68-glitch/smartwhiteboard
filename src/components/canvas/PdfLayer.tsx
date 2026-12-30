@@ -6,20 +6,25 @@ import { renderPageTask } from '../../services/pdf/pdfStore';
 /** صفحهٔ PDF به‌عنوان لایهٔ زیرین؛ با تغییر بزرگ‌نمایی با وضوح مناسب دوباره رسم می‌شود */
 export default function PdfLayer({ pdf, scale }: { pdf: PdfRef; scale: number }) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const want = Math.min(3200, Math.max(700, pdf.w * scale * dpr));
+  // گوشی/تبلت حافظهٔ کمتری دارد؛ تصویرِ خیلی بزرگ صفحه را از کار می‌اندازد
+  const max = window.matchMedia?.('(pointer: coarse)').matches ? 2000 : 3200;
+  const want = Math.min(max, Math.max(700, pdf.w * scale * dpr));
   const bucket = Math.round(2 ** (Math.ceil(Math.log2(want) * 2) / 2));
   const [img, setImg] = useState<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const c = document.createElement('canvas');
-    let live = true, task: ReturnType<typeof renderPageTask> | undefined;
+    let live = true, used = false, task: ReturnType<typeof renderPageTask> | undefined;
     const t = setTimeout(() => {
-      task = renderPageTask(pdf.id, pdf.n, c, Math.min(bucket, 3200));
-      task.done.then(() => live && setImg(c)).catch(() => undefined);
+      task = renderPageTask(pdf.id, pdf.n, c, Math.min(bucket, max));
+      task.done.then(() => { if (live) { used = true; setImg(c); } else c.width = 0; }).catch(() => undefined);
     }, img ? 150 : 0);
-    return () => { live = false; clearTimeout(t); task?.cancel(); };
+    return () => { live = false; clearTimeout(t); task?.cancel(); if (!used) c.width = 0; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pdf.id, pdf.n, bucket]);
+
+  // حافظهٔ تصویرِ قبلی همان لحظه آزاد می‌شود (منتظر مرورگر نمی‌ماند)
+  useEffect(() => () => { if (img) img.width = 0; }, [img]);
 
   return (
     <>

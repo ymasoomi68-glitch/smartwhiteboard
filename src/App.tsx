@@ -15,6 +15,7 @@ import { exportPageImage } from './services/export/pageImage';
 import { BOARD_GREY } from './components/canvas/Background';
 import { LANDSCAPE, PORTRAIT, ensureSheets, isLandscape, orient, pageSize, viewKeyOf } from './utils/sheet';
 import { useNudge, type NudgeState } from './hooks/useNudge';
+import SymNextBar from './components/symmetry/SymNextBar';
 import LessonBar, { activeLesson } from './components/toolbar/LessonBar';
 import { play, moves } from './features/symmetry/play';
 import MathLab from './components/math-tools/MathLab';
@@ -88,6 +89,7 @@ export default function App() {
   const [status, setStatus] = useState<'saved' | 'saving' | 'error'>('saved');
   const [studio, setStudio] = useState<SymSource | null>(null);
   const [preparing, setPreparing] = useState(false);
+  const [symNext, setSymNext] = useState<SymSource | null>(null); // روشِ «شکل بعدی»
   const hist = useRef<Record<string, Hist>>({});
   type Link = { other: string; from: Obj[]; to: Obj[] };
   const links = useRef({ undo: new WeakMap<Obj[], Link>(), redo: new WeakMap<Obj[], Link>() });
@@ -356,6 +358,7 @@ export default function App() {
       if (hh.past.length > HIST_MAX) hh.past.shift();
       setDoc((d) => d && { ...d, current: index, pages: d.pages.map((p) => (p.id === target.id ? { ...p, objects: [...p.objects, ...made] } : p)) });
       setSel([]);
+      setSymNext(source === 'selected' ? 'rect' : source);
       // دو فریم تا شیءها روی بوم ساخته شوند
       requestAnimationFrame(() => animate(made.filter((o) => o.step)));
     } catch (e) {
@@ -606,6 +609,7 @@ export default function App() {
             }} />
           {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} onSymmetry={(s) => { setPanel(null); setSel([]); setTool('select'); setStudio(s); }} />}
           {preparing && <div role="status" className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-slate9 px-4 py-2 text-white shadow-xl">در حال آماده‌سازی…</div>}
+          {symNext && !studio && !preparing && <SymNextBar source={symNext} onSource={setSymNext} onNext={() => { setPanel(null); setSel([]); setTool('select'); setStudio(symNext); }} onClose={() => setSymNext(null)} />}
           {studio && <SymStudio source={studio} onClose={() => setStudio(null)} onDone={makeSymmetry} />}
           {panel === 'pdf' && <PdfPanel books={doc.books ?? []} pages={doc.pages} current={doc.current} go={goPage} goFile={goFile} onImport={addBook} onDelete={removeBook} onClose={() => setPanel(null)} />}
           {panel === 'settings' && projectId && <SettingsPanel currentId={projectId} version={projVer} onClose={() => setPanel(null)} onSwitch={switchProject} onNew={newProject} onRename={renameProj} onDelete={deleteProj} onRestored={restored} onWipe={wipe} />}

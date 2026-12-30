@@ -153,6 +153,20 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     if (st) pinch.current.v = { scale: st.scaleX(), x: st.x(), y: st.y() };
   };
 
+  /**
+   * رها کردن هر وضعیتِ لمسِ نیمه‌کاره. اگر مرورگر خبرِ برداشته‌شدن یک انگشت را نرساند،
+   * آن «انگشتِ خیالی» همهٔ لمس‌های بعدی را زوم دوانگشتی می‌کرد و صفحه قفل می‌شد.
+   */
+  const healRef = useRef<() => void>(() => undefined);
+  healRef.current = () => {
+    pointers.current.clear();
+    if (pinch.current) endPinch();
+    if (pan.current) { const next = pan.current.next; pan.current = null; if (next) setView(next); }
+    trRef.current?.stopTransform();
+    if (drawing.current) { drawing.current = false; cancelLive(); setCur(null); setLive(null); setMarq(null); }
+  };
+  useEffect(() => { healRef.current(); }, [tool]); // عوض‌کردن ابزار هم وضعیت را از نو می‌کند
+
   const down = (e: Konva.KonvaEventObject<PointerEvent>) => {
     const pe = e.evt;
     // هنگام نوشتن، تماس دوم (کف دست، انگشت دیگر) خط را خراب نمی‌کند
@@ -579,10 +593,20 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
       if (typing && e.cancelable && e.target instanceof HTMLCanvasElement) e.preventDefault();
     };
     el.addEventListener('touchend', touchEnd, { passive: false });
+    // انگشتِ «اول» یعنی هیچ انگشت دیگری روی صفحه نیست؛ هر چه از قبل مانده کهنه است
+    const fresh = (e: PointerEvent) => { if (e.pointerType === 'touch' && e.isPrimary && !(drawing.current && inkKind.current === 'pen')) healRef.current(); };
+    const away = () => healRef.current();
+    const cancelled = () => trRef.current?.stopTransform(); // Konva قطعِ لمس را هنگام تغییر اندازه نمی‌بیند
+    el.addEventListener('pointerdown', fresh, true);
+    window.addEventListener('blur', away); document.addEventListener('visibilitychange', away);
+    window.addEventListener('touchcancel', cancelled);
     el.addEventListener('pointermove', at); el.addEventListener('pointerdown', dn); el.addEventListener('pointerleave', out);
     window.addEventListener('pointerup', upd); window.addEventListener('pointercancel', upd);
     return () => {
       el.removeEventListener('touchend', touchEnd);
+      el.removeEventListener('pointerdown', fresh, true);
+      window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', away);
+      window.removeEventListener('touchcancel', cancelled);
       el.removeEventListener('pointermove', at); el.removeEventListener('pointerdown', dn); el.removeEventListener('pointerleave', out);
       window.removeEventListener('pointerup', upd); window.removeEventListener('pointercancel', upd);
       pointer.down = false; pointer.inside = false;

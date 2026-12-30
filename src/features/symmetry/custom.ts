@@ -86,19 +86,21 @@ export function vectorLesson(pts: P[], axis: Axis, drawShape: boolean): Obj[] {
   return out;
 }
 
-export interface Picture { src: string; x: number; y: number; w: number; h: number; pts: P[] }
+export interface Picture { src: string; tint?: string; x: number; y: number; w: number; h: number; pts: P[] }
 
 /** عکس: قطعهٔ متحرک (نیمهٔ عکس یا همهٔ آن) که از جای اصلی تا می‌شود یا می‌چرخد و همان‌جا می‌ماند */
 export function pictureLesson(pic: Picture, axis: Axis): Obj[] {
   const O: P = [pic.x, pic.y], local = (p: P): P => [p[0] - O[0], p[1] - O[1]];
   const base: ImageObj = { ...baseObj(0, 0), type: 'image', src: pic.src, w: pic.w, h: pic.h, alpha: 0.75 };
+  // قطعهٔ متحرک نارنجی است تا با عکسِ اصلی اشتباه نشود
+  const moving: ImageObj = { ...base, src: pic.tint ?? pic.src, alpha: 0.85 };
   let img: ImageObj;
   if (axis.k === 'line') {
     const o = reflect(O, axis.a, axis.b), th = (Math.atan2(axis.b[1] - axis.a[1], axis.b[0] - axis.a[0]) * 180) / Math.PI;
-    img = { ...base, x: o[0], y: o[1], rotation: 2 * th, scaleY: -1, clip: flat(foldPart(pic.pts, axis.a, axis.b).map(local)), anim: { k: 'fold', a: [...local(axis.a), ...local(axis.b)] } };
+    img = { ...moving, x: o[0], y: o[1], rotation: 2 * th, scaleY: -1, clip: flat(foldPart(pic.pts, axis.a, axis.b).map(local)), anim: { k: 'fold', a: [...local(axis.a), ...local(axis.b)] } };
   } else {
     const o = half(O, axis.c);
-    img = { ...base, x: o[0], y: o[1], rotation: 180, clip: flat(pic.pts.map(local)), anim: { k: 'turn', a: [...local(axis.c)] } };
+    img = { ...moving, x: o[0], y: o[1], rotation: 180, clip: flat(pic.pts.map(local)), anim: { k: 'turn', a: [...local(axis.c)] } };
   }
   return [...axisObjs(axis, pic.pts), moved(img)];
 }

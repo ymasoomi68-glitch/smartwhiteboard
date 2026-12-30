@@ -35,5 +35,18 @@ export async function cutPicture(page: Page, pts: P[], only?: Obj[]): Promise<Pi
   const d = g.getImageData(0, 0, c.width, c.height);
   for (let i = 0; i < d.data.length; i += 4) if (d.data[i] > 228 && d.data[i + 1] > 228 && d.data[i + 2] > 228) d.data[i + 3] = 0;
   g.putImageData(d, 0, 0);
-  return { src: c.toDataURL('image/png'), x, y, w, h, pts };
+  const src = c.toDataURL('image/png');
+  // نسخهٔ رنگی برای قطعهٔ متحرک: خط‌ها نارنجی تیره (با حفظ جزئیات)، زمینهٔ شکل نارنجی کم‌رنگ، دور شکل قرمز
+  for (let i = 0; i < d.data.length; i += 4) {
+    const l = (d.data[i] * 0.3 + d.data[i + 1] * 0.6 + d.data[i + 2] * 0.1) / 255;
+    d.data[i] = 180 + 73 * l; d.data[i + 1] = 50 + 140 * l; d.data[i + 2] = 10 + 90 * l;
+  }
+  g.putImageData(d, 0, 0);
+  g.globalCompositeOperation = 'destination-over';
+  g.fillStyle = 'rgba(249,115,22,.32)';
+  g.fill();
+  g.globalCompositeOperation = 'source-over';
+  g.strokeStyle = '#dc2626'; g.lineWidth = 6 * out; g.lineJoin = 'round'; // نیمِ بیرونی بریده می‌شود
+  g.closePath(); g.stroke();
+  return { src, tint: c.toDataURL('image/png'), x, y, w, h, pts };
 }
