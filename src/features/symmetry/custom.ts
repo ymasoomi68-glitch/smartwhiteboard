@@ -92,7 +92,7 @@ export interface Picture { src: string; tint?: string; x: number; y: number; w: 
 export function pictureLesson(pic: Picture, axis: Axis): Obj[] {
   const O: P = [pic.x, pic.y], local = (p: P): P => [p[0] - O[0], p[1] - O[1]];
   const base: ImageObj = { ...baseObj(0, 0), type: 'image', src: pic.src, w: pic.w, h: pic.h, alpha: 0.75 };
-  // قطعهٔ متحرک نارنجی است تا با عکسِ اصلی اشتباه نشود
+  // فقط در تا کردن، قطعهٔ متحرک نارنجی است تا با عکسِ اصلی اشتباه نشود (چرخش با رنگ خودِ عکس)
   const moving: ImageObj = { ...base, src: pic.tint ?? pic.src, alpha: 0.85 };
   let img: ImageObj;
   if (axis.k === 'line') {
@@ -100,7 +100,7 @@ export function pictureLesson(pic: Picture, axis: Axis): Obj[] {
     img = { ...moving, x: o[0], y: o[1], rotation: 2 * th, scaleY: -1, clip: flat(foldPart(pic.pts, axis.a, axis.b).map(local)), anim: { k: 'fold', a: [...local(axis.a), ...local(axis.b)] } };
   } else {
     const o = half(O, axis.c);
-    img = { ...moving, x: o[0], y: o[1], rotation: 180, clip: flat(pic.pts.map(local)), anim: { k: 'turn', a: [...local(axis.c)] } };
+    img = { ...base, x: o[0], y: o[1], rotation: 180, clip: flat(pic.pts.map(local)), anim: { k: 'turn', a: [...local(axis.c)] } };
   }
   return [...axisObjs(axis, pic.pts), moved(img)];
 }
