@@ -607,7 +607,7 @@ export default function App() {
               const k: Tool = textStyle ? 'text' : tool;
               setCfgs((s) => ({ ...s, [k]: { ...s[k], ...c } }));
             }} />
-          {panel === 'math' && <MathLab onInsert={insertGen} onClose={() => setPanel(null)} onSymmetry={(s) => { setPanel(null); setSel([]); setTool('select'); setStudio(s); }} />}
+          {panel === 'math' && <MathLab onInsert={(g) => { insertGen(g); if (window.innerWidth < 640) setPanel(null); /* گوشی: منو روی درس نماند */ }} onClose={() => setPanel(null)} onSymmetry={(s) => { setPanel(null); setSel([]); setTool('select'); setStudio(s); }} />}
           {preparing && <div role="status" className="absolute left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 rounded-xl bg-slate9 px-4 py-2 text-white shadow-xl">در حال آماده‌سازی…</div>}
           {symNext && !studio && !preparing && <SymNextBar source={symNext} onSource={setSymNext} onNext={() => { setPanel(null); setSel([]); setTool('select'); setStudio(symNext); }} onClose={() => setSymNext(null)} />}
           {studio && <SymStudio source={studio} onClose={() => setStudio(null)} onDone={makeSymmetry} />}

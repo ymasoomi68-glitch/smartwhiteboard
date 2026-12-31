@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Stage, Layer, Rect } from 'react-konva';
-import { X } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Shapes, PieChart, CircleDotDashed, Ruler, Binary, BarChart3, FlipHorizontal2, LayoutGrid, type LucideIcon } from 'lucide-react';
+import MathIcon from '../toolbar/MathIcon';
 import ObjectNode from '../canvas/ObjectNode';
 import Calculator from './Calculator';
 import Symbols from './Symbols';
@@ -72,22 +73,61 @@ function Form({ tool, onInsert, onSymmetry }: { tool: MathTool; onInsert: (g: Ge
   );
 }
 
+const LOOK: Record<string, [LucideIcon, string]> = {
+  'هندسه': [Shapes, 'bg-blue-50 text-blue-800'],
+  'کسر': [PieChart, 'bg-orange-50 text-orange-800'],
+  'عدد مخلوط': [CircleDotDashed, 'bg-amber-50 text-amber-800'],
+  'محور اعداد': [Ruler, 'bg-cyan-50 text-cyan-800'],
+  'ارزش مکانی': [Binary, 'bg-violet-50 text-violet-800'],
+  'نمودار': [BarChart3, 'bg-green-50 text-green-800'],
+  'تقارن و چندضلعی‌ها (فصل ۴)': [FlipHorizontal2, 'bg-pink-50 text-pink-800'],
+  'سایر ابزارها': [LayoutGrid, 'bg-rose-50 text-rose-800'],
+};
+const lookOf = (g: string): [LucideIcon, string] => LOOK[g] ?? [LayoutGrid, 'bg-slate-100 text-slate-800'];
+
 export default function MathLab({ onInsert, onClose, onSymmetry }: { onInsert: (g: Gen) => void; onClose: () => void; onSymmetry: (s: SymSource) => void }) {
-  const [id, setId] = useState(MATH_TOOLS[0].id);
-  const tool = MATH_TOOLS.find((t) => t.id === id)!;
+  const [group, setGroup] = useState<string | null>(null);
+  const [id, setId] = useState<string | null>(null);
+  const tool = MATH_TOOLS.find((t) => t.id === id);
   const groups = [...new Set(MATH_TOOLS.map((t) => t.group))];
+  const inGroup = MATH_TOOLS.filter((t) => t.group === group);
+  const open = (g: string) => {
+    const list = MATH_TOOLS.filter((t) => t.group === g);
+    setGroup(g); setId(list.length === 1 ? list[0].id : null); // دستهٔ تک‌ابزار مستقیم باز می‌شود
+  };
+  const back = () => { if (id && inGroup.length > 1) setId(null); else { setId(null); setGroup(null); } };
+  const color = group ? lookOf(group)[1] : '';
   return (
-    <section aria-label="ابزار ریاضی" className="absolute bottom-2 left-2 top-2 z-20 flex w-[21rem] flex-col rounded-2xl bg-white p-3 shadow-2xl">
-      <header className="mb-2 flex items-center justify-between">
-        <h2 className="text-base font-bold">ابزار ریاضی</h2>
+    <section aria-label="ابزار ریاضی" className="absolute bottom-2 left-2 top-2 z-20 flex w-[21rem] max-w-[calc(100%-1rem)] flex-col rounded-2xl bg-white p-3 shadow-2xl">
+      <header className="mb-3 flex items-center gap-2">
+        {group ? <button onClick={back} aria-label="برگشت" className="rounded-lg p-1.5 hover:bg-slate-100"><ChevronRight size={20} /></button> : <span className="p-1.5"><MathIcon size={20} /></span>}
+        <h2 className="min-w-0 flex-1 truncate text-base font-bold">{tool?.title ?? group ?? 'ابزار ریاضی'}</h2>
         <button onClick={onClose} aria-label="بستن" className="rounded-lg p-1.5 hover:bg-slate-100"><X size={18} /></button>
       </header>
-      <select aria-label="ابزار" value={id} onChange={(e) => setId(e.target.value)} className="mb-3 rounded-lg border border-slate-300 px-2 py-2 text-sm">
-        {groups.map((g) => (
-          <optgroup key={g} label={g}>{MATH_TOOLS.filter((t) => t.group === g).map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</optgroup>
-        ))}
-      </select>
-      <div className="min-h-0 flex-1 overflow-y-auto pe-1"><Form key={tool.id} tool={tool} onInsert={onInsert} onSymmetry={onSymmetry} /></div>
+      <div className="min-h-0 flex-1 overflow-y-auto pe-1">
+        {!group && (
+          <div className="grid grid-cols-2 gap-2">
+            {groups.map((g) => {
+              const [Icon, c] = lookOf(g);
+              return (
+                <button key={g} data-cat={g} onClick={() => open(g)} className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl p-2 text-sm font-bold transition active:scale-95 ${c}`}>
+                  <Icon size={32} />{g}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {group && !tool && (
+          <div className="flex flex-col gap-2">
+            {inGroup.map((t) => (
+              <button key={t.id} data-tool={t.id} onClick={() => setId(t.id)} className={`flex items-center justify-between gap-2 rounded-xl px-3 py-3 text-right text-sm font-bold active:scale-[0.98] ${color}`}>
+                {t.title}<ChevronLeft size={18} className="shrink-0" />
+              </button>
+            ))}
+          </div>
+        )}
+        {tool && <Form key={tool.id} tool={tool} onInsert={onInsert} onSymmetry={onSymmetry} />}
+      </div>
     </section>
   );
 }

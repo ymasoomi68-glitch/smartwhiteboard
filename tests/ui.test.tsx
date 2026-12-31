@@ -49,10 +49,19 @@ describe.skipIf(!hasCanvas)('رابط کاربری (jsdom + canvas)', () => {
     expect(q('input[aria-label="نام تخته"]')).not.toBeNull();
     for (const l of ['انتخاب', 'ماژیک', 'پاک‌کن', 'متن', 'شکل‌ها', 'جابه‌جایی', 'قلم']) await click(l);
     await click('ابزار ریاضی'); await wait(100);
-    const sel = q('select[aria-label="ابزار"]') as HTMLSelectElement;
-    for (const o of [...sel.options]) await act(async () => { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); });
-    await click('قرار دادن روی تخته'); // آخرین ابزار (نمادها یا ماشین‌حساب) نیز بدون خطا
-    expect(sel.options.length).toBeGreaterThan(20); expect(errors).toEqual([]);
+    const press = async (sel: string) => { const b = q(sel) as HTMLElement; expect(b).not.toBeNull(); await act(async () => { b.click(); }); };
+    const cats = [...document.querySelectorAll('[data-cat]')].map((b) => b.getAttribute('data-cat')!);
+    let opened = 0;
+    for (const g of cats) {
+      await press(`[data-cat="${g}"]`);
+      const ids = [...document.querySelectorAll('[data-tool]')].map((b) => b.getAttribute('data-tool')!);
+      if (!ids.length) { opened++; await press('button[aria-label="برگشت"]'); continue; } // دستهٔ تک‌ابزار
+      for (const id of ids) { await press(`[data-tool="${id}"]`); opened++; await press('button[aria-label="برگشت"]'); }
+      await press('button[aria-label="برگشت"]');
+    }
+    await press(`[data-cat="هندسه"]`); await press('[data-tool]');
+    await click('قرار دادن روی تخته');
+    expect(opened).toBeGreaterThan(20); expect(errors).toEqual([]);
   });
 
   test('پروژه‌ها، پشتیبان‌گیری، رد فایل خراب و بازیابی از طریق رابط', async () => {

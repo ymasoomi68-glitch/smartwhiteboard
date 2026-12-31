@@ -1,4 +1,5 @@
-import { Undo2, Redo2, Trash2, Download, FlaskConical, BookOpen, Video, Maximize, Minimize, Sparkles, Settings, MoreVertical } from 'lucide-react';
+import MathIcon from './MathIcon';
+import { Undo2, Redo2, Trash2, Download, BookOpen, Video, Maximize, Minimize, Sparkles, Settings, MoreVertical } from 'lucide-react';
 import { useState } from 'react';
 
 interface Props {
@@ -41,7 +42,7 @@ export default function TopBar(p: Props) {
         className="w-28 shrink-0 rounded-md bg-white/10 md:w-48 px-2 py-1 text-sm outline-none focus:bg-white/20"
       />
       {p.status === 'error' && <span className="shrink-0 text-xs text-red-300" role="alert">{p.errorText || 'خطا در ذخیره‌سازی'}</span>}
-      {([['math', 'ابزار ریاضی', FlaskConical], ['pdf', 'کتاب PDF', BookOpen], ['rec', 'ضبط تدریس', Video]] as const).map(([id, label, Icon]) => (
+      {([['math', 'ابزار ریاضی', MathIcon], ['pdf', 'کتاب PDF', BookOpen], ['rec', 'ضبط تدریس', Video]] as const).map(([id, label, Icon]) => (
         <button key={id} onClick={() => p.setPanel(p.panel === id ? null : id)} aria-pressed={p.panel === id}
           title={label} aria-label={label}
           className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-white xl:px-3 ${p.panel === id ? 'bg-accent' : 'bg-white/10 hover:bg-white/20'}`}>
@@ -76,7 +77,7 @@ function CompactTop(p: Props) {
     <header className="relative flex h-12 w-full shrink-0 items-center gap-1 bg-slate9 px-1.5 text-white">
       <input value={p.name} onChange={(e) => p.setName(e.target.value)} aria-label="نام تخته" className="min-w-0 flex-1 rounded-md bg-white/10 px-2 py-1 text-sm outline-none focus:bg-white/20" />
       {p.status === 'error' && <span role="alert" title={p.errorText} className="text-red-300">!</span>}
-      {([['math', 'ابزار ریاضی', FlaskConical], ['pdf', 'کتاب PDF', BookOpen], ['rec', 'ضبط تدریس', Video]] as const).map(([id, label, Icon]) => (
+      {([['math', 'ابزار ریاضی', MathIcon], ['pdf', 'کتاب PDF', BookOpen], ['rec', 'ضبط تدریس', Video]] as const).map(([id, label, Icon]) => (
         <button key={id} onClick={() => p.setPanel(p.panel === id ? null : id)} aria-pressed={p.panel === id} aria-label={label}
           className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${p.panel === id ? 'bg-accent' : 'bg-white/10'}`}>
           <Icon size={18} />{id === 'rec' && p.recording && <span className="absolute end-1 top-1 h-2 w-2 animate-pulse rounded-full bg-red-500" aria-label="در حال ضبط" />}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import Konva from 'konva';
+import { DD } from 'konva/lib/DragAndDrop';
 import { useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import { Stage, Layer, Group, Transformer, Rect, Label, Tag, Text} from 'react-konva';
@@ -166,6 +167,24 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     if (drawing.current) { drawing.current = false; cancelLive(); setCur(null); setLive(null); setMarq(null); }
   };
   useEffect(() => { healRef.current(); }, [tool]); // عوض‌کردن ابزار هم وضعیت را از نو می‌کند
+
+  /**
+   * انگشت دوم یعنی زوم، نه جابه‌جایی: کشیدن یا تغییر اندازه‌ای که با انگشت اول شروع شده لغو می‌شود
+   * و همهٔ اشیا (همهٔ قطعه‌های یک گروه) دقیقاً به جای خود برمی‌گردند.
+   */
+  const cancelDrag = useRef(false);
+  const abortRef = useRef<() => void>(() => undefined);
+  abortRef.current = () => {
+    if (!DD._dragElements.size && !(Konva as unknown as { isTransforming: () => boolean }).isTransforming()) return;
+    cancelDrag.current = true;
+    [...DD._dragElements.values()].forEach((el) => el.node.stopDrag());
+    trRef.current?.stopTransform();
+    cancelDrag.current = false;
+    dragStart.current = [];
+    for (const o of objects) layerRef.current?.findOne('#' + o.id)?.setAttrs({ x: o.x, y: o.y, rotation: o.rotation, scaleX: o.scaleX, scaleY: o.scaleY });
+    trRef.current?.forceUpdate();
+    layerRef.current?.batchDraw();
+  };
 
   const down = (e: Konva.KonvaEventObject<PointerEvent>) => {
     const pe = e.evt;
@@ -491,6 +510,7 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     for (const s of dragStart.current) if (s.id !== o.id) layerRef.current?.findOne('#' + s.id)?.position({ x: s.x + dx, y: s.y + dy });
   };
   const dend = () => {
+    if (cancelDrag.current) { dragStart.current = []; return; }
     const m = new Map<string, { x: number; y: number }>();
     for (const s of dragStart.current) { const n = layerRef.current?.findOne('#' + s.id); if (n) m.set(s.id, { x: n.x(), y: n.y() }); }
     dragStart.current = [];
@@ -596,6 +616,16 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     // انگشتِ «اول» یعنی هیچ انگشت دیگری روی صفحه نیست؛ هر چه از قبل مانده کهنه است
     const fresh = (e: PointerEvent) => { if (e.pointerType === 'touch' && e.isPrimary && !(drawing.current && inkKind.current === 'pen')) healRef.current(); };
     const away = () => healRef.current();
+    // پیش از Konva اجرا می‌شود، چون Konva هنگام کشیدنِ یک شیء انگشت دوم را به برنامه نمی‌رساند
+    const second = (e: PointerEvent) => { if (e.pointerType === 'touch' && !e.isPrimary && !drawing.current) abortRef.current(); };
+    const follow = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      const r = el.getBoundingClientRect();
+      if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (pinch.current) abortRef.current();
+    };
+    el.addEventListener('pointerdown', second, true);
+    el.addEventListener('pointermove', follow, true);
     const cancelled = () => trRef.current?.stopTransform(); // Konva قطعِ لمس را هنگام تغییر اندازه نمی‌بیند
     el.addEventListener('pointerdown', fresh, true);
     window.addEventListener('blur', away); document.addEventListener('visibilitychange', away);
@@ -605,6 +635,8 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
     return () => {
       el.removeEventListener('touchend', touchEnd);
       el.removeEventListener('pointerdown', fresh, true);
+      el.removeEventListener('pointerdown', second, true);
+      el.removeEventListener('pointermove', follow, true);
       window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', away);
       window.removeEventListener('touchcancel', cancelled);
       el.removeEventListener('pointermove', at); el.removeEventListener('pointerdown', dn); el.removeEventListener('pointerleave', out);
@@ -674,6 +706,7 @@ export default function Board({ sheet, objects, bg, tool, cfg, straighten, view,
               ref={trRef} keepRatio={keepRatio} rotateEnabled anchorSize={12} borderStroke="#0f9d8a" anchorStroke="#0f9d8a"
               boundBoxFunc={(o, n) => (n.width < 8 || n.height < 8 ? o : n)}
               onTransformEnd={() => {
+                if (cancelDrag.current) return;
                 const m = new Map(trRef.current!.nodes().map((n) => [n.id(), n]));
                 onMove(objects.map((o) => {
                   const n = m.get(o.id);
